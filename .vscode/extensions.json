@@ -1,0 +1,9 @@
+{
+  "recommendations": [
+    "bmewburn.vscode-intelephense-client",
+    "laravel.vscode-laravel",
+    "xdebug.php-debug",
+    "mikestead.dotenv",
+    "github.copilot-chat"
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  // The original Java project is a read-only reference
+  "files.readonlyInclude": {
+    "hrms-java/**": true
+  },
+
+  // Keep search and the AI agent focused on source, not build output or dependencies
+  "search.exclude": {
+    "**/vendor": true,
+    "**/node_modules": true,
+    "**/target": true,
+    "**/build": true,
+    "**/dist": true,
+    "**/*.class": true,
+    "**/*.jar": true,
+    "**/*.war": true,
+    "hrms-laravel/storage": true,
+    "hrms-laravel/bootstrap/cache": true
+  },
+  "files.watcherExclude": {
+    "**/vendor/**": true,
+    "**/node_modules/**": true,
+    "**/target/**": true
+  },
+
+  // PHP / Laravel editing
+  "files.associations": {
+    "*.blade.php": "blade"
+  },
+  "emmet.includeLanguages": {
+    "blade": "html"
+  },
+  "intelephense.files.exclude": [
+    "**/.git/**",
+    "**/node_modules/**",
+    "**/vendor/**/{Tests,tests}/**",
+    "hrms-java/**"
+  ],
+  "php.suggest.basic": false,
+
+  // AI agent: read AGENTS.md and the .github instruction/prompt files
+  "chat.useAgentsMdFile": true,
+  "github.copilot.chat.codeGeneration.useInstructionFiles": true
+}
