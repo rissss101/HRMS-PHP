@@ -1,0 +1,175 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Concerns\ReadsParameters;
+use App\Http\Controllers\Controller;
+use App\Services\AdminContext;
+use App\Services\PayrollService;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
+
+// Replaces: hrms-java/.../controller/admin/UploadPayslipController.java
+class PayslipController extends Controller
+{
+    use ReadsParameters;
+
+    /** @MultipartConfig maxFileSize */
+    private const MAX_BYTES = 25 * 1024 * 1024;
+
+    public function __construct(private PayrollService $payroll, private AdminContext $admins) {}
+
+    /** The distribution page. A superadmin gets it read-only. */
+    public function index(Request $request)
+    {
+        $admin = $this->admins->current();
+        $user = Auth::guard('web')->user();
+
+        if (! $this->payroll->canDistribute($admin, $user)) {
+            return $user
+                ? redirect()->route('dashboard', ['error' => 'Forbidden: HR Admin privileges required to access payslip uploads.'])
+                : redirect()->route('admin.login', ['error' => 'Session required. Please log in as Admin.']);
+        }
+
+        return view('admin.upload-payslips', [
+            'pageTitle' => 'Upload Payslips & EA Forms',
+            'activePage' => 'upload_payslips',
+            'isSuperAdmin' => $admin?->isSuperadmin() || $user?->isSuperadmin(),
+            'employees' => $this->payroll->roster(),
+            'error' => $this->param($request, 'error'),
+            'message' => $this->param($request, 'message'),
+        ]);
+    }
+
+    /** One employee (the two modals) or the ticked rows of the roster. */
+    public function store(Request $request)
+    {
+        $admin = $this->admins->current();
+        $user = Auth::guard('web')->user();
+
+        abort_if($admin?->isSuperadmin() || $user?->isSuperadmin(), 403,
+            'Forbidden: Uploading payslips is exclusively assigned to HR Admin.');
+        abort_unless($this->payroll->canDistribute($admin, $user), 403,
+            'Forbidden: Only HR Admin is authorized to upload payslips or EA forms.');
+
+        $type = strtoupper(trim($this->first($request, 'document_type', 'documentType') ?? 'PAYSLIP'));
+        $month = $this->first($request, 'period_month', 'periodMonth');
+        $yearText = trim((string) $this->first($request, 'period_year', 'periodYear'));
+
+        if ($yearText !== '' && ! preg_match('/^[+-]?\d{1,9}$/', $yearText)) {
+            return $this->back($request, false, 'Invalid period year provided.');
+        }
+
+        $year = $yearText === '' ? now()->year : (int) $yearText;
+
+        $target = $this->first($request, 'targetUserId', 'userId');
+
+        if ($target !== null) {
+            $id = $this->employeeId($target);
+
+            if ($id === null) {
+                return $this->back($request, false, 'Invalid recipient employee selected.');
+            }
+
+            $file = $this->file($request, 'payslipFile', 'file', 'file_'.$id);
+
+            if ($file === null) {
+                return $this->back($request, false, 'Please select a valid document file to upload.');
+            }
+
+            if ($this->tooLarge($file)) {
+                return $this->back($request, false, 'Failed to process upload: the file is too large.');
+            }
+
+            return $this->payroll->save($file, $id, $type, $month, $year)
+                ? $this->back($request, true, "Successfully uploaded {$type} for employee ID #{$id}.")
+                : $this->back($request, false, 'Failed to save payroll record to database.');
+        }
+
+        $selected = array_filter((array) $request->input('selectedEmployees', []), 'is_string');
+
+        if ($selected === []) {
+            return $this->back($request, false, 'Please select at least one employee.');
+        }
+
+        // Java reads the whole request first, so one oversized file stops the batch before anything is saved.
+        $files = [];
+
+        foreach ($selected as $value) {
+            $id = $this->employeeId($value);
+            $file = $id === null ? null : $this->file($request, 'file_'.$id);
+
+            if ($file !== null) {
+                if ($this->tooLarge($file)) {
+                    return $this->back($request, false, 'Failed to process upload: a file is too large.');
+                }
+
+                $files[] = [$id, $file];
+            }
+        }
+
+        $count = 0;
+
+        foreach ($files as [$id, $file]) {
+            $count += $this->payroll->save($file, $id, $type, $month, $year) ? 1 : 0;
+        }
+
+        return $count > 0
+            ? $this->back($request, true, "Successfully uploaded and distributed {$count} payroll document(s).")
+            : $this->back($request, false, 'No files were uploaded. Please attach valid files for selected employees.');
+    }
+
+    /** The first of these parameters that is not blank. */
+    private function first(Request $request, string ...$names): ?string
+    {
+        foreach ($names as $name) {
+            $value = $this->param($request, $name);
+
+            if ($value !== null && trim($value) !== '') {
+                return $value;
+            }
+        }
+
+        return null;
+    }
+
+    private function employeeId(string $value): ?int
+    {
+        $value = trim($value);
+
+        return preg_match('/^[+-]?\d{1,9}$/', $value) ? (int) $value : null;
+    }
+
+    private function file(Request $request, string ...$names): ?UploadedFile
+    {
+        foreach ($names as $name) {
+            $file = $request->file($name);
+
+            if (! $file instanceof UploadedFile || $file->getError() === UPLOAD_ERR_NO_FILE) {
+                continue;
+            }
+
+            if ($this->tooLarge($file) || ($file->isValid() && $file->getSize() > 0)) {
+                return $file;
+            }
+        }
+
+        return null;
+    }
+
+    private function tooLarge(UploadedFile $file): bool
+    {
+        return in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true)
+            || ($file->isValid() && $file->getSize() > self::MAX_BYTES);
+    }
+
+    private function back(Request $request, bool $ok, string $text)
+    {
+        if (strcasecmp((string) $this->param($request, 'redirect'), 'dashboard') === 0) {
+            return redirect()->route('admin.dashboard', [$ok ? 'adminSuccess' : 'adminError' => $text]);
+        }
+
+        return redirect()->route('admin.payslips.index', [$ok ? 'message' : 'error' => $text]);
+    }
+}

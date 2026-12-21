@@ -1,0 +1,1152 @@
+{{-- Replaces: hrms-java/HRMS/web/claim/claims.jsp --}}
+@extends('layouts.app')
+
+@section('mainId', 'claimsMain')
+
+@php
+    $toast = $errorMsg ?? $successMsg;
+    $toastType = $errorMsg !== null ? 'error' : 'success';
+    $toastBg = $toastType === 'error'
+        ? 'bg-error-container border-outline-variant text-on-error-container'
+        : 'bg-tertiary-fixed border-outline-variant text-on-tertiary-fixed';
+    $toastIcon = $toastType === 'error' ? 'error' : 'check_circle';
+    // Java looks for the status "APPROVED_INCOMPLETE", which no claim has, so this banner never shows (B35).
+    $hasIncompleteAdvance = $history->contains(fn ($claim) => $claim->status === 'APPROVED_INCOMPLETE');
+@endphp
+
+@push('head')
+    <script>
+        window.GOOGLE_MAPS_API_KEY = {{ \Illuminate\Support\Js::from($mapsKey) }};
+    </script>
+    <link rel="stylesheet" href="{{ asset('assets/css/details-modal.css') }}" />
+    <link rel="stylesheet" href="{{ asset('assets/css/action-slots.css') }}" />
+
+    <!-- jsPDF & AutoTable for Personal History PDF Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script>
+        window.PERSONAL_PDF_CONFIG = {{ \Illuminate\Support\Js::from($pdfUser) }};
+    </script>
+    <script src="{{ asset('assets/js/pdf-utils.js') }}"></script>
+    <style>
+        /* Google Maps Places (New) Web Component - Standard CSS properties */
+        gmp-place-autocomplete {
+            width: 100%;
+            display: block;
+            box-sizing: border-box;
+            height: 42px;
+
+            /* Use standard CSS - The component passes these into the Shadow DOM */
+            background-color: #ffffff;
+            color: #1f2937; /* Tailwind gray-800 */
+            border: 1px solid #d1d5db; /* Tailwind gray-300 - Creates the box outline! */
+            border-radius: 0.5rem; /* Tailwind rounded-lg */
+
+            font-family: 'Inter', sans-serif;
+            font-size: 0.875rem; /* Tailwind text-sm */
+            color-scheme: light;
+        }
+
+        /* Maintain the search icon color */
+        gmp-place-autocomplete::part(search-icon) {
+            color: #b7131a; /* Glosev Red */
+        }
+
+        #originContainer, #destContainer {
+            width: 100%;
+        }
+    </style>
+@endpush
+
+@section('content')
+@if ($toast !== null)
+<div id="claimToast" role="alert" aria-live="assertive"
+     class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-sm px-md py-sm
+            rounded-lg shadow-lg border font-semibold max-w-sm w-[calc(100%-2rem)] {{ $toastBg }}">
+    <span class="material-symbols-outlined text-[20px] shrink-0"
+          style="font-variation-settings:'FILL' 1;">{{ $toastIcon }}</span>
+    <span class="flex-1">{{ $toast }}</span>
+    <button onclick="document.getElementById('claimToast').classList.add('toast-hidden')"
+            aria-label="Dismiss"
+            class="appearance-none ml-auto hover:opacity-60 transition-opacity">
+        <span class="material-symbols-outlined text-[18px]">close</span>
+    </button>
+</div>
+@endif
+
+        <!-- ── Page Header ───────────────────────────────────────────── -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-md mb-xl">
+            <div>
+                <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight leading-tight mb-xs">
+                    Claims Management
+                </h1>
+                <p class="font-body-lg text-body-lg text-secondary">
+                    Submit and track expense claims — mileage, purchases, meals, and cash advances.
+                </p>
+            </div>
+        </div>
+
+        <!-- ── Incomplete Cash Advance Alert ────────────────────────── -->
+        @if ($hasIncompleteAdvance)
+        <div class="claim-alert-banner mb-xl">
+            <div class="flex items-center gap-sm">
+                <span class="material-symbols-outlined text-primary text-[22px]"
+                      style="font-variation-settings:'FILL' 1;">warning</span>
+                <p class="font-body-md text-body-md font-medium text-on-surface">
+                    <strong>Action Required:</strong> You have an incomplete Cash Advance.
+                    Please upload your receipt to reconcile.
+                </p>
+            </div>
+            <a href="#claimHistorySection"
+               class="font-label-sm text-label-sm text-primary hover:underline font-bold whitespace-nowrap shrink-0">
+                View &rarr;
+            </a>
+        </div>
+        @endif
+        <!-- ── New Claim Form Card ───────────────────────────────────── -->
+        <section class="widget-card mb-xl" aria-labelledby="newClaimHeading">
+            <div class="widget-header flex flex-wrap items-center justify-between gap-sm">
+                <!-- Tab Navigation (Segmented Pill) -->
+                <div class="inline-flex flex-wrap bg-gray-100 p-1 rounded-xl gap-1" role="tablist">
+                    <button type="button" data-tab-btn="mileage"
+                            class="px-5 py-2 bg-white text-gray-900 shadow-sm rounded-lg font-medium border-b-2 border-primary transition-all text-sm" role="tab"
+                            aria-controls="panel-mileage">Mileage</button>
+                    <button type="button" data-tab-btn="purchase"
+                            class="px-5 py-2 text-gray-500 hover:text-gray-900 font-medium border-b-2 border-transparent hover:bg-gray-50 rounded-lg transition-all text-sm" role="tab"
+                            aria-controls="panel-purchase">Purchase</button>
+                    <button type="button" data-tab-btn="meal"
+                            class="px-5 py-2 text-gray-500 hover:text-gray-900 font-medium border-b-2 border-transparent hover:bg-gray-50 rounded-lg transition-all text-sm" role="tab"
+                            aria-controls="panel-meal">Meal</button>
+                    <button type="button" data-tab-btn="accommodation"
+                            class="px-5 py-2 text-gray-500 hover:text-gray-900 font-medium border-b-2 border-transparent hover:bg-gray-50 rounded-lg transition-all text-sm" role="tab"
+                            aria-controls="panel-accommodation">Accommodation</button>
+                    <button type="button" data-tab-btn="medical"
+                            class="px-5 py-2 text-gray-500 hover:text-gray-900 font-medium border-b-2 border-transparent hover:bg-gray-50 rounded-lg transition-all text-sm" role="tab"
+                            aria-controls="panel-medical">Medical</button>
+                    <button type="button" data-tab-btn="cash_adv"
+                            class="px-5 py-2 text-gray-500 hover:text-gray-900 font-medium border-b-2 border-transparent hover:bg-gray-50 rounded-lg transition-all text-sm" role="tab"
+                            aria-controls="panel-cash_adv">Cash Advance</button>
+                </div>
+                <div class="flex items-center gap-sm shrink-0">
+                    <label for="claimTypeDropdown" class="sr-only">Claim Type</label>
+                    <select id="claimTypeDropdown" name="claimTypeSelect"
+                            aria-label="Claim Type"
+                            onchange="if (typeof window.handleClaimTypeDropdownChange === 'function') window.handleClaimTypeDropdownChange(this.value);"
+                            class="glosev-input py-1.5 px-3 text-xs font-semibold w-auto bg-white border border-gray-300 rounded-lg">
+                        <option value="MILEAGE">Mileage Claim</option>
+                        <option value="PURCHASE">Purchase Claim</option>
+                        <option value="MEAL">Meal Claim</option>
+                        <option value="ACCOMMODATION">Accommodation Claim</option>
+                        <option value="MEDICAL">Medical Claim</option>
+                        <option value="CASH_ADV">Cash Advance</option>
+                    </select>
+                    <span class="role-badge staff shrink-0">Self-Service</span>
+                </div>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 1: MILEAGE
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-mileage" data-tab-panel="mileage" class="widget-body" role="tabpanel">
+                <form action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="MILEAGE" />
+                    <input type="hidden" name="amount"  id="mileageHiddenAmount"  value="0.00" />
+                    <input type="hidden" name="remarks" id="mileageHiddenRemarks" value="" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Trip Type Toggle (One-Way vs Round-Trip) -->
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-gray-50 p-3.5 rounded-xl border border-gray-200">
+                            <div class="flex items-center gap-2">
+                                <span class="material-symbols-outlined text-primary text-[22px]">swap_horiz</span>
+                                <div>
+                                    <span class="text-xs font-bold text-gray-900 uppercase tracking-wider block">Trip Type</span>
+                                    <span class="text-[11px] text-gray-500">Select single journey or automated round trip with route reversal</span>
+                                </div>
+                            </div>
+
+                            <!-- Segmented Pill Toggle using Styled Buttons -->
+                            <div class="inline-flex bg-gray-200 p-1 rounded-lg relative z-30" role="group" aria-label="Trip Type" style="pointer-events: auto !important;">
+                                <button type="button" id="btn-one-way"
+                                        onclick="setTripType('ONE_WAY')"
+                                        class="px-4 py-1.5 rounded-md text-xs font-bold transition-all bg-blue-600 text-white shadow-sm flex items-center justify-center cursor-pointer select-none"
+                                        style="pointer-events: auto !important;">
+                                    One-Way Trip
+                                </button>
+                                <button type="button" id="btn-round-trip"
+                                        onclick="setTripType('ROUND_TRIP')"
+                                        class="px-4 py-1.5 rounded-md text-xs font-medium transition-all bg-gray-100 text-gray-700 hover:text-gray-900 flex items-center justify-center cursor-pointer select-none"
+                                        style="pointer-events: auto !important;">
+                                    Round Trip
+                                </button>
+                            </div>
+                            <input type="hidden" name="tripType" id="trip-type-input" value="ONE_WAY" />
+                            <input type="hidden" id="tripTypeInput" value="ONE_WAY" />
+                            <input type="hidden" name="tripBreakdown" id="tripBreakdownInput" value="" />
+                        </div>
+
+                        <!-- Trip Address Inputs -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-md">
+
+                            <!-- Point A -->
+                            <div class="flex flex-col gap-xs w-full">
+                                <label class="glosev-label" for="originAutocomplete">
+                                    From (Point A) <span class="text-primary">*</span>
+                                </label>
+                                <input type="hidden" id="originInput" name="origin" required />
+                                <div id="originContainer" class="w-full" style="width: 100%; display: block;">
+                                    <gmp-place-autocomplete id="originAutocomplete" style="width: 100%; display: block;"></gmp-place-autocomplete>
+                                </div>
+                            </div>
+
+                            <!-- Point B -->
+                            <div class="flex flex-col gap-xs w-full">
+                                <label class="glosev-label" for="destAutocomplete">
+                                    To (Point B) <span class="text-primary">*</span>
+                                </label>
+                                <input type="hidden" id="destinationInput" name="destination" required />
+                                <div id="destContainer" class="w-full" style="width: 100%; display: block;">
+                                    <gmp-place-autocomplete id="destAutocomplete" style="width: 100%; display: block;"></gmp-place-autocomplete>
+                                </div>
+                            </div>
+
+                            <!-- Trip Date -->
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="mileageDate">
+                                    Trip Date <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="mileageDate"
+                                       name="tripDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
+                            </div>
+
+                        </div>
+
+                        <!-- Round-Trip Route Reversal Breakdown -->
+                        <div id="roundTripBreakdown" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col gap-2.5">
+                            <div class="flex items-center justify-between border-b border-slate-200 pb-2">
+                                <span class="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                                    <span class="material-symbols-outlined text-primary text-[18px]">sync_alt</span>
+                                    Round Trip Fare Breakdown (Route Reversal Computed)
+                                </span>
+                                <span class="text-[11px] font-semibold text-primary bg-red-50 border border-red-200 px-2.5 py-0.5 rounded-full">Automated Route Swap</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                                <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-xs">
+                                    <p class="text-slate-400 font-bold uppercase text-[10px]">Leg 1 (Point A &rarr; Point B)</p>
+                                    <p id="leg1Summary" class="font-extrabold text-slate-900 mt-1 text-sm">RM 0.00 (0.00 km)</p>
+                                </div>
+                                <div class="bg-white p-3 rounded-lg border border-slate-200 shadow-xs">
+                                    <p class="text-slate-400 font-bold uppercase text-[10px]">Leg 2 (Point B &rarr; Point A &mdash; Reversed)</p>
+                                    <p id="leg2Summary" class="font-extrabold text-slate-900 mt-1 text-sm">RM 0.00 (0.00 km)</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between pt-1 text-xs">
+                                <span class="font-bold text-slate-700">Combined Total Distance Claim:</span>
+                                <span id="roundTripTotalSummary" class="font-black text-primary text-base">RM 0.00</span>
+                            </div>
+                        </div>
+
+                        <!-- Geocode / Route Status Indicator -->
+                        <div id="mileageStatus" class="hidden flex items-center gap-xs text-body-md text-secondary">
+                            <!-- Populated dynamically by claim.js -->
+                        </div>
+
+                        <!-- Google Map Container -->
+                        <div id="mileageMap" class="w-full h-64 rounded-xl border border-gray-200"></div>
+
+                        <!-- Distance & Rate Summary Bar -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-sm">
+                            <div class="flex items-center gap-sm bg-surface-container-lowest rounded-lg border border-outline-variant px-md py-sm">
+                                <span class="material-symbols-outlined text-primary text-[22px]">route</span>
+                                <div class="w-full">
+                                    <p class="font-label-sm text-label-sm text-secondary uppercase">Distance (KM)</p>
+                                    <div class="flex items-baseline gap-xs">
+                                        <input type="text" id="totalDistance" name="totalDistance" readonly
+                                               value="0.00" class="w-24 font-headline-md text-headline-md text-on-surface bg-transparent border-0 p-0 focus:ring-0 font-bold" />
+                                        <span class="text-body-md text-secondary">km</span>
+                                    </div>
+                                    <span id="mileageKmDisplay" class="hidden">0.00 km</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-sm bg-surface-container-lowest rounded-lg border border-outline-variant px-md py-sm">
+                                <span class="material-symbols-outlined text-secondary text-[22px]">speed</span>
+                                <div>
+                                    <p class="font-label-sm text-label-sm text-secondary uppercase">Rate</p>
+                                    <p class="font-headline-md text-headline-md text-on-surface">RM 0.65 / km</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-sm bg-primary-fixed rounded-lg border border-outline-variant px-md py-sm">
+                                <span class="material-symbols-outlined text-primary text-[22px]"
+                                      style="font-variation-settings:'FILL' 1;">directions_car</span>
+                                <div class="w-full">
+                                    <p class="font-label-sm text-label-sm text-secondary uppercase">Distance Claim (RM)</p>
+                                    <div class="flex items-baseline gap-xs">
+                                        <span class="font-headline-md text-headline-md text-primary font-bold">RM</span>
+                                        <input type="text" id="claimAmount" name="claimAmount" readonly
+                                               value="0.00" class="w-28 font-headline-md text-headline-md text-primary font-bold bg-transparent border-0 p-0 focus:ring-0" />
+                                    </div>
+                                    <span id="mileageBaseAmt" class="hidden">RM 0.00</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Dynamic Toll Rows -->
+                        <div>
+                            <p class="glosev-label mb-sm">Toll Expenses</p>
+                            <div class="flex flex-col gap-sm" id="tollContainer">
+                                <!-- Rows added dynamically by claim.js -->
+                            </div>
+                            <button type="button" id="addTollBtn"
+                                    class="appearance-none w-full mt-sm py-sm border-2 border-dashed border-outline-variant
+                                           rounded-lg text-secondary text-body-md hover:border-primary hover:text-primary
+                                           transition-colors flex items-center justify-center gap-xs">
+                                <span class="material-symbols-outlined text-[20px]">add</span>
+                                Add Toll / Highway Entry
+                            </button>
+                        </div>
+
+                        <!-- Receipt Upload -->
+                        <div>
+                            <p class="glosev-label mb-sm">
+                                Touch 'n Go / Toll Receipt
+                                <span class="font-normal normal-case text-secondary">(optional)</span>
+                            </p>
+                            <div class="claim-upload-zone">
+                                <input type="file" name="receipt" accept=".pdf,.png,.jpg,.jpeg" class="hidden" />
+                                <span class="material-symbols-outlined upload-zone-icon text-secondary text-[40px] mb-sm block">cloud_upload</span>
+                                <p class="font-semibold text-on-surface">
+                                    <span class="text-primary">Click to upload</span> or drag &amp; drop
+                                </p>
+                                <p class="font-body-md text-body-md text-secondary mt-xs upload-zone-label">PDF, PNG, JPG (max 5 MB)</p>
+                            </div>
+                        </div>
+
+                        <!-- Grand Total Footer -->
+                        <div class="flex items-center justify-between flex-wrap gap-md pt-sm border-t border-outline-variant">
+                            <div class="flex flex-col gap-[2px]">
+                                <div class="flex items-center gap-md text-body-md text-secondary">
+                                    <span>Travel Amount</span>
+                                    <span id="mileageBaseAmtFooter" class="text-on-surface font-semibold">RM 0.00</span>
+                                </div>
+                                <div class="flex items-center gap-md text-body-md text-secondary">
+                                    <span>Tolls</span>
+                                    <span id="mileageTollTotal" class="text-on-surface font-semibold">RM 0.00</span>
+                                </div>
+                                <div class="flex items-center gap-md mt-xs pt-xs border-t border-outline-variant">
+                                    <span class="font-headline-md text-headline-md text-on-surface">Grand Total</span>
+                                    <span class="font-headline-md text-headline-md text-primary font-bold"
+                                          id="grandTotalAmount">RM 0.00</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-sm">
+                                <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                                <button type="submit" class="btn-primary appearance-none">
+                                    <span class="material-symbols-outlined text-[18px]">send</span>
+                                    Submit Mileage Claim
+                                </button>
+                            </div>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 2: PURCHASE
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-purchase" data-tab-panel="purchase" class="widget-body hidden" role="tabpanel">
+                <form action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="PURCHASE" />
+                    <input type="hidden" name="amount"   id="purchaseHiddenAmount" value="0.00" />
+                    <input type="hidden" name="remarks"  id="purchaseHiddenRemarks" value="" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Claim title + date -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="purchaseTitle">
+                                    Claim Title / Purpose <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input" id="purchaseTitle" name="title" type="text"
+                                       placeholder="e.g. Q3 Office Supplies" required
+                                       oninput="document.getElementById('purchaseHiddenRemarks').value=this.value" />
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="purchaseDate">
+                                    Date of Purchase <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="purchaseDate"
+                                       name="purchaseDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
+                            </div>
+                        </div>
+
+                        <!-- Item rows -->
+                        <div>
+                            <p class="glosev-label mb-sm">Claim Items</p>
+                            <div class="flex flex-col gap-sm" id="purchaseItemsContainer">
+                                <!-- Rows (including the default first row) are built by claim.js
+                                     from PURCHASE_CATEGORIES so every row shares one category list -->
+                            </div>
+
+                            <button type="button" id="addPurchaseItemBtn"
+                                    class="appearance-none w-full mt-sm py-sm border-2 border-dashed border-outline-variant
+                                           rounded-lg text-secondary text-body-md hover:border-primary hover:text-primary
+                                           transition-colors flex items-center justify-center gap-xs">
+                                <span class="material-symbols-outlined text-[20px]">add</span>
+                                Add Another Item
+                            </button>
+                        </div>
+
+                        <!-- Receipt upload + grand total -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-lg pt-sm border-t border-outline-variant">
+                            <div>
+                                <p class="glosev-label mb-sm">Receipt / Invoice <span class="text-primary">*</span></p>
+                                <div class="claim-upload-zone">
+                                    <input type="file" name="receipt" accept=".pdf,.png,.jpg,.jpeg" class="hidden" required />
+                                    <span class="material-symbols-outlined text-secondary text-[36px] mb-xs block"
+                                          style="font-variation-settings:'FILL' 0;">upload_file</span>
+                                    <p class="font-semibold text-on-surface">
+                                        <span class="text-primary">Click to upload</span> or drag &amp; drop
+                                    </p>
+                                    <p class="text-secondary font-body-md text-body-md mt-xs upload-zone-label">
+                                        PDF, PNG, JPG (max 5MB)
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="flex flex-col justify-between bg-surface p-lg rounded-xl border border-outline-variant">
+                                <div class="flex flex-col gap-sm">
+                                    <div class="flex justify-between font-body-md text-body-md text-secondary">
+                                        <span>Subtotal</span>
+                                        <span id="purchaseSubtotal">RM 0.00</span>
+                                    </div>
+                                    <div class="flex justify-between font-headline-md text-headline-md text-on-surface font-bold border-t border-outline-variant pt-sm">
+                                        <span>Grand Total</span>
+                                        <span id="purchaseGrandTotal" class="text-primary">RM 0.00</span>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-sm mt-lg justify-end">
+                                    <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                                    <button type="submit" class="btn-primary appearance-none">
+                                        <span class="material-symbols-outlined text-[18px]">send</span>
+                                        Submit Purchase Claim
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 3: MEAL
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-meal" data-tab-panel="meal" class="widget-body hidden" role="tabpanel">
+                <form action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="MEAL" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Remarks (first, per business rule) -->
+                        <div class="flex flex-col gap-xs">
+                            <label class="glosev-label" for="mealRemarks">
+                                Remarks / Purpose <span class="text-primary">*</span>
+                            </label>
+                            <textarea class="glosev-input resize-none" id="mealRemarks" name="remarks" rows="2"
+                                      placeholder="e.g. Team lunch — client meeting, 24 Sept 2026" required></textarea>
+                        </div>
+
+                        <!-- Amount (second) -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="mealAmount">
+                                    Total Amount (RM) <span class="text-primary">*</span>
+                                </label>
+                                <div class="relative">
+                                    <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px]">RM</span>
+                                    <input class="glosev-input pl-8" id="mealAmount" name="amount"
+                                           type="number" min="0.01" step="0.01" placeholder="0.00" required />
+                                </div>
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="mealDate">
+                                    Date <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="mealDate"
+                                       name="mealDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
+                            </div>
+                        </div>
+
+                        <!-- Receipt upload (third) -->
+                        <div>
+                            <p class="glosev-label mb-sm">
+                                Receipt Attachment <span class="text-primary">*</span>
+                            </p>
+                            <div class="claim-upload-zone">
+                                <input type="file" name="receipt" accept=".pdf,.png,.jpg,.jpeg" class="hidden" required />
+                                <span class="material-symbols-outlined text-secondary text-[36px] mb-xs block"
+                                      style="font-variation-settings:'FILL' 0;">receipt_long</span>
+                                <p class="font-semibold text-on-surface">
+                                    <span class="text-primary">Click to upload</span> or drag &amp; drop receipt
+                                </p>
+                                <p class="text-secondary font-body-md text-body-md mt-xs upload-zone-label">
+                                    PDF, PNG, JPG (max 5MB)
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-sm pt-sm border-t border-outline-variant">
+                            <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                            <button type="submit" class="btn-primary appearance-none">
+                                <span class="material-symbols-outlined text-[18px]">send</span>
+                                Submit Meal Claim
+                            </button>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 4: ACCOMMODATION
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-accommodation" data-tab-panel="accommodation" class="widget-body hidden" role="tabpanel">
+                <form action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="ACCOMMODATION" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Location & Date -->
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-md">
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="accommodationLocation">
+                                    Location <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input" id="accommodationLocation" name="location" type="text"
+                                       placeholder="e.g. Hilton Hotel Kuala Lumpur / City" required />
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="accommodationDate">
+                                    Date <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="accommodationDate"
+                                       name="purchaseDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="accommodationAmount">
+                                    Total Amount (RM) <span class="text-primary">*</span>
+                                </label>
+                                <div class="relative">
+                                    <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px]">RM</span>
+                                    <input class="glosev-input pl-8" id="accommodationAmount" name="amount"
+                                           type="number" min="0.00" step="0.01" placeholder="0.00" required />
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Remarks -->
+                        <div class="flex flex-col gap-xs">
+                            <label class="glosev-label" for="accommodationRemarks">
+                                Remarks / Purpose <span class="text-primary">*</span>
+                            </label>
+                            <textarea class="glosev-input resize-none" id="accommodationRemarks" name="remarks" rows="2"
+                                      placeholder="e.g. Outstation hotel stay — 2 nights for client project" required></textarea>
+                        </div>
+
+                        <!-- Receipt upload -->
+                        <div>
+                            <p class="glosev-label mb-sm">
+                                Hotel Invoice / Receipt Attachment
+                                <span class="font-normal normal-case text-secondary">(optional)</span>
+                            </p>
+                            <div class="claim-upload-zone">
+                                <input type="file" name="receipt" accept=".pdf,.png,.jpg,.jpeg" class="hidden" />
+                                <span class="material-symbols-outlined text-secondary text-[36px] mb-xs block"
+                                      style="font-variation-settings:'FILL' 0;">hotel</span>
+                                <p class="font-semibold text-on-surface">
+                                    <span class="text-primary">Click to upload</span> or drag &amp; drop hotel receipt
+                                </p>
+                                <p class="text-secondary font-body-md text-body-md mt-xs upload-zone-label">
+                                    PDF, PNG, JPG (max 5MB)
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-sm pt-sm border-t border-outline-variant">
+                            <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                            <button type="submit" class="btn-primary appearance-none">
+                                <span class="material-symbols-outlined text-[18px]">send</span>
+                                Submit Accommodation Claim
+                            </button>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 5: MEDICAL (RM 300.00 Annual Cap)
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-medical" data-tab-panel="medical" class="widget-body hidden" role="tabpanel">
+                <!-- Annual Medical Quota Banner -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-rose-50/70 rounded-xl p-3.5 border border-rose-200 mb-lg">
+                    <div class="flex items-center gap-2">
+                        <span class="material-symbols-outlined text-primary text-[22px]">medical_services</span>
+                        <div>
+                            <p class="text-xs font-bold text-gray-900 uppercase tracking-wider">Annual Medical Claim Entitlement (RM 300.00 / Year)</p>
+                            <p class="text-xs text-gray-600">Covers clinic consultations, prescriptions, and outpatient medical expenses within the last 3 months.</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-3 shrink-0 bg-white px-3 py-1.5 rounded-lg border border-rose-200 text-xs">
+                        <div>
+                            <span class="text-gray-400 font-semibold block text-[10px] uppercase">Used ({{ $year }})</span>
+                            <span class="font-bold text-gray-800">RM {{ $medicalUsed }}</span>
+                        </div>
+                        <div class="h-6 w-px bg-gray-200"></div>
+                        <div>
+                            <span class="text-gray-400 font-semibold block text-[10px] uppercase">Remaining</span>
+                            <span class="font-extrabold text-primary">RM {{ $medicalRemaining }}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <form action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="MEDICAL" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Remarks (first, matching Meal category) -->
+                        <div class="flex flex-col gap-xs">
+                            <label class="glosev-label" for="medicalRemarks">
+                                Remarks / Purpose <span class="text-primary">*</span>
+                            </label>
+                            <textarea class="glosev-input resize-none" id="medicalRemarks" name="remarks" rows="2"
+                                      placeholder="e.g. Clinic consultation and prescribed medication" required></textarea>
+                        </div>
+
+                        <!-- Amount & Date (second, matching Meal category) -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="medicalAmount">
+                                    Total Amount (RM) <span class="text-primary">*</span>
+                                </label>
+                                <div class="relative">
+                                    <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px]">RM</span>
+                                    <input class="glosev-input pl-8" id="medicalAmount" name="amount"
+                                           type="number" min="0.01" max="300.00" step="0.01" placeholder="0.00" required />
+                                </div>
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="medicalDate">
+                                    Date <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="medicalDate"
+                                       name="purchaseDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
+                            </div>
+                        </div>
+
+                        <!-- Receipt upload (third, matching Meal category) -->
+                        <div>
+                            <p class="glosev-label mb-sm">
+                                Medical Receipt Attachment <span class="text-primary">*</span>
+                            </p>
+                            <div class="claim-upload-zone">
+                                <input type="file" name="receipt" accept=".pdf,.png,.jpg,.jpeg" class="hidden" required />
+                                <span class="material-symbols-outlined text-secondary text-[36px] mb-xs block"
+                                      style="font-variation-settings:'FILL' 0;">receipt_long</span>
+                                <p class="font-semibold text-on-surface">
+                                    <span class="text-primary">Click to upload</span> or drag &amp; drop medical receipt
+                                </p>
+                                <p class="text-secondary font-body-md text-body-md mt-xs upload-zone-label">
+                                    PDF, PNG, JPG (max 5MB)
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-sm pt-sm border-t border-outline-variant">
+                            <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                            <button type="submit" class="btn-primary appearance-none">
+                                <span class="material-symbols-outlined text-[18px]">send</span>
+                                Submit Medical Claim
+                            </button>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+            <!-- ══════════════════════════════════════════════════════
+                 PANEL 6: CASH ADVANCE
+                 ══════════════════════════════════════════════════════ -->
+            <div id="panel-cash_adv" data-tab-panel="cash_adv" class="widget-body hidden" role="tabpanel">
+
+                <!-- Info banner -->
+                <div class="flex items-start gap-sm bg-tertiary-fixed rounded-lg p-sm border border-outline-variant mb-lg">
+                    <span class="material-symbols-outlined text-tertiary text-[20px] shrink-0 mt-[2px]"
+                          style="font-variation-settings:'FILL' 1;">info</span>
+                    <p class="font-body-md text-body-md text-on-surface">
+                        Cash Advance requests require a future <strong>Proposed Date of Use</strong>. Finance is notified 2 days prior to transfer funds, and your receipt must be uploaded within <strong>48 hours</strong> after the Proposed Date of Use.
+                    </p>
+                </div>
+
+                <form id="cashAdvanceForm" action="{{ route('claim.store') }}" method="POST" enctype="multipart/form-data">
+                    @csrf
+                    <input type="hidden" name="claimType" value="CASH_ADV" />
+
+                    <div class="flex flex-col gap-lg">
+
+                        <!-- Remarks (first, per business rule) -->
+                        <div class="flex flex-col gap-xs">
+                            <label class="glosev-label" for="cashRemarks">
+                                Reason / Purpose <span class="text-primary">*</span>
+                            </label>
+                            <textarea class="glosev-input resize-none" id="cashRemarks" name="remarks" rows="3"
+                                      placeholder="Describe the business purpose for this advance..." required></textarea>
+                        </div>
+
+                        <!-- Amount & Proposed Date of Use -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="cashAmount">
+                                    Amount Requested (RM) <span class="text-primary">*</span>
+                                </label>
+                                <div class="relative">
+                                                                        <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px]">RM</span>
+                                    <input class="glosev-input pl-8" id="cashAmount" name="amount"
+                                           type="number" min="0.01" step="0.01" placeholder="0.00" required />
+                                </div>
+                                <p class="font-body-sm text-body-sm text-secondary mt-[2px]">
+                                    Receipt must be uploaded within 48 hours after the Date of Use.
+                                </p>
+                            </div>
+                            <div class="flex flex-col gap-xs">
+                                <label class="glosev-label" for="cashProposedDate">
+                                    Date of Use (Proposed Date) <span class="text-primary">*</span>
+                                </label>
+                                <input class="glosev-input cursor-pointer" id="cashProposedDate"
+                                       name="proposedDate" type="date" min="{{ $minProposedDate }}" required />
+                                <p class="font-body-sm text-body-sm text-secondary mt-[2px]">
+                                    Must be in the future. Finance is alerted 2 days prior to transfer.
+                                </p>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-end gap-sm pt-sm border-t border-outline-variant">
+                            <button type="reset" class="btn-secondary appearance-none">Clear</button>
+                            <button type="submit" class="btn-primary appearance-none">
+                                <span class="material-symbols-outlined text-[18px]">bolt</span>
+                                Request Cash Advance
+                            </button>
+                        </div>
+
+                    </div>
+                </form>
+            </div>
+
+        </section>
+
+        <!-- ── Claim History Table ───────────────────────────────────── -->
+        <section id="claimHistorySection" class="widget-card" aria-labelledby="claimHistoryHeading">
+            <div class="widget-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-sm">
+                <div>
+                    <h2 id="claimHistoryHeading" class="font-headline-md text-headline-md text-on-surface">
+                        Claim History
+                    </h2>
+                    <p class="font-body-md text-body-md text-secondary mt-[2px]">
+                        Overview of all submitted claims and their approval status.
+                    </p>
+                </div>
+                <div class="flex items-center gap-xs">
+                    <button type="button" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-semibold py-1 px-3 rounded inline-flex items-center" onclick="exportPersonalPdf('Claim')">Export to PDF</button>
+                    <span class="font-body-sm text-body-sm text-secondary ml-1">Filter:</span>
+                    <select id="claimStatusFilter"
+                            class="appearance-none pr-8 text-body-sm font-body-sm bg-surface-container-lowest
+                                   border border-outline-variant rounded-lg px-sm py-[6px] text-on-surface
+                                   focus:outline-none focus:ring-1 focus:ring-primary">
+                        <!-- Values are the stored claims.status values in lower case.
+                             PENDING and PENDING_SV are one "Pending" state (see data-status on each row). -->
+                        <option value="all">All Claims</option>
+                        <option value="pending">Pending</option>
+                        <option value="pending_verification">Pending Verification</option>
+                        <option value="incomplete">Action Required / Needs Receipt</option>
+                        <option value="approved">Approved</option>
+                        <option value="awaiting_payout">Awaiting Payout</option>
+                        <option value="completed">Paid / Completed</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="expired">Expired</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table id="personalHistoryTable" class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
+                            <th class="py-[14px] px-lg">Type</th>
+                            <th class="py-[14px] px-lg">Remarks</th>
+                            <th class="py-[14px] px-lg text-right">Amount</th>
+                            <th class="py-[14px] px-lg text-center">Status</th>
+                            <th class="py-[14px] px-lg text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-outline-variant text-body-md font-body-md text-on-surface">
+                        @forelse ($history as $c)
+                            @include('claim._row', ['c' => $c])
+                        @empty
+                        <tr>
+                            <td colspan="5" class="py-xl text-center text-secondary">
+                                No claims submitted yet.
+                            </td>
+                        </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+@endsection
+
+@push('scripts')
+<script>
+    document.body.dataset.activeTab = {{ \Illuminate\Support\Js::from($activeTab) }};
+</script>
+<!-- ========== Stage 2 Document Upload Modal ========== -->
+<div id="uploadDocumentModal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeUploadModal()"></div>
+    <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 flex flex-col gap-4 border border-outline-variant">
+        <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-red-600 text-[26px]">upload_file</span>
+                <h3 id="uploadModalTitle" class="text-lg font-bold text-gray-900">Upload Receipt</h3>
+            </div>
+            <button type="button" onclick="closeUploadModal()" class="p-1 rounded text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
+        </div>
+
+        <!-- Prominent Warning Banner with Countdown Timer -->
+        <div class="p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-800 flex items-start gap-2">
+            <span class="material-symbols-outlined text-red-600 text-[22px] shrink-0 mt-0.5">timer</span>
+            <div class="flex-1">
+                <p class="font-bold text-red-900" id="uploadModalSubtitle">Action Required: Receipt Upload</p>
+                <p class="text-xs text-red-700 mt-0.5">
+                    Time Remaining: <span id="countdownTimer" class="font-bold text-red-600">Calculating...</span>
+                </p>
+            </div>
+        </div>
+
+        <form id="uploadDocForm" action="{{ route('documents.upload') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-4">
+            @csrf
+            <input type="hidden" name="id" id="uploadModalRecordId" value="" />
+            <input type="hidden" name="type" id="uploadModalRecordType" value="CASH_ADV" />
+
+            <div class="border-2 border-dashed border-gray-300 hover:border-blue-500 rounded-xl p-6 text-center cursor-pointer transition" onclick="document.getElementById('uploadDocFileInput').click()">
+                <input accept=".pdf,.png,.jpg,.jpeg" class="hidden" id="uploadDocFileInput" name="documentFile" type="file" onchange="showUploadedDocName(this)" required />
+                <span class="material-symbols-outlined text-gray-400 text-4xl mb-2 block">cloud_upload</span>
+                <p class="text-sm font-semibold text-gray-700">
+                    <span class="text-blue-600 hover:underline">Click to upload</span> or drag &amp; drop
+                </p>
+                <p class="text-xs text-gray-500 mt-1" id="uploadDocFileNameDisplay">PDF, PNG, JPG (max 10 MB)</p>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
+                <button type="button" class="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition" onclick="closeUploadModal()">Cancel</button>
+                <button type="submit" id="uploadModalSubmitBtn" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition flex items-center gap-1 shadow">
+                    <span class="material-symbols-outlined text-[18px]">upload</span>
+                    Submit Receipt
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ========== Edit Claim Modal (Staff Self-Service for PENDING only) ========== -->
+<div id="editClaimModal" class="fixed inset-0 z-50 hidden">
+    <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="closeEditClaimModal()"></div>
+    <div class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-lg bg-white rounded-2xl shadow-2xl p-6 flex flex-col gap-4 border border-outline-variant max-h-[90vh] overflow-y-auto">
+        <div class="flex items-center justify-between pb-3 border-b border-gray-100">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined text-primary text-[24px]">edit_note</span>
+                <h3 class="font-bold text-gray-900 text-base">Edit Claim Application</h3>
+            </div>
+            <button type="button" onclick="closeEditClaimModal()" class="text-gray-400 hover:text-gray-600 p-1 rounded">
+                <span class="material-symbols-outlined text-[20px]">close</span>
+            </button>
+        </div>
+
+        <form id="editClaimForm" action="{{ route('claim.update') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-4">
+            @csrf
+            <input type="hidden" name="action" value="editClaim" />
+            <input type="hidden" name="claimId" id="editClaimId" value="" />
+
+            <div class="grid grid-cols-2 gap-3">
+                <div class="flex flex-col gap-1">
+                    <label class="glosev-label font-bold text-xs" for="editClaimType">Claim Type <span class="text-primary">*</span></label>
+                    <select name="claimType" id="editClaimType" class="glosev-input py-2 text-sm" onchange="toggleEditClaimFields()" required>
+                        <option value="PURCHASE">Purchase Claim</option>
+                        <option value="MILEAGE">Mileage Claim</option>
+                        <option value="MEAL">Meal Claim</option>
+                        <option value="ACCOMMODATION">Accommodation Claim</option>
+                        <option value="MEDICAL">Medical Claim</option>
+                        <option value="CASH_ADV">Cash Advance</option>
+                        <option value="OFFICE_STATIONARY">Office (Stationary)</option>
+                        <option value="OFFICE_FOOD">Office (Food)</option>
+                        <option value="OTHERS">Others</option>
+                    </select>
+                </div>
+                <div class="flex flex-col gap-1" id="editClaimAmountGroup">
+                    <label class="glosev-label font-bold text-xs" for="editClaimAmount">Expense Amount (RM) <span class="text-primary">*</span></label>
+                    <input type="number" step="0.01" min="0.00" name="amount" id="editClaimAmount" class="glosev-input py-2 text-sm" required />
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-1 hidden" id="editClaimLocationGroup">
+                <label class="glosev-label font-bold text-xs" for="editClaimLocation">Location <span class="text-primary">*</span></label>
+                <input type="text" name="location" id="editClaimLocation" class="glosev-input py-2 text-sm" placeholder="e.g. Hilton Hotel Kuala Lumpur / City" />
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <label class="glosev-label font-bold text-xs" for="editClaimDate">Date of Expense / Purchase</label>
+                <input type="date" name="purchaseDate" id="editClaimDate" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" class="glosev-input py-2 text-sm" />
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <label class="glosev-label font-bold text-xs" for="editClaimRemarks">Reason / Description <span class="text-primary">*</span></label>
+                <textarea name="remarks" id="editClaimRemarks" rows="3" class="glosev-input resize-none text-sm" required placeholder="Describe the expense purpose..."></textarea>
+            </div>
+
+            <div class="flex flex-col gap-1">
+                <label class="glosev-label font-bold text-xs" for="editClaimReceipt">Receipt File (Optional Replacement)</label>
+                <input type="file" name="receipt" id="editClaimReceipt" accept=".pdf,.png,.jpg,.jpeg" class="text-xs text-gray-500 file:mr-2 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-primary hover:file:bg-blue-100" />
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100">
+                <button type="button" onclick="closeEditClaimModal()" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold">Cancel</button>
+                <button type="submit" class="px-4 py-2 bg-primary hover:bg-primary-hover text-white rounded-lg text-xs font-bold flex items-center gap-1 shadow-sm">
+                    <span class="material-symbols-outlined text-[16px]">save</span> Save Changes
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Shared View Details modal (same modal as the Approval page) -->
+<script src="{{ asset('assets/js/details-modal.js') }}"></script>
+
+<!-- Claim logic -->
+<script src="{{ asset('assets/js/claim.js') }}"></script>
+
+<!-- Google Maps Platform: Maps JavaScript API with Places Library -->
+<script async defer src="https://maps.googleapis.com/maps/api/js?key={{ urlencode($mapsKey) }}&libraries=places&callback=initMileageMap"></script>
+<script>
+// ── Stage 2 Upload Modal & Countdown Logic ─────────────────────────────────
+    var uploadCountdownInterval = null;
+
+    function parseTimestamp(tsStr) {
+        if (!tsStr) return null;
+        var cleanStr = tsStr.trim().replace(' ', 'T');
+        var d = new Date(cleanStr);
+        if (!isNaN(d.getTime())) return d;
+        var m = tsStr.match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+        if (m) {
+            return new Date(m[1], m[2] - 1, m[3], m[4], m[5], m[6]);
+        }
+        return null;
+    }
+
+    function openUploadModal(btnOrEl) {
+        var id, type, createdStr, approvedStr, proposedStr;
+        if (btnOrEl && btnOrEl.getAttribute) {
+            id = btnOrEl.getAttribute('data-id');
+            type = btnOrEl.getAttribute('data-type') || 'CASH_ADV';
+            createdStr = btnOrEl.getAttribute('data-created');
+            approvedStr = btnOrEl.getAttribute('data-approved');
+            proposedStr = btnOrEl.getAttribute('data-proposed');
+        } else {
+            id = btnOrEl;
+            type = 'CASH_ADV';
+        }
+
+        document.getElementById('uploadModalRecordId').value = id || '';
+        document.getElementById('uploadModalRecordType').value = type || 'CASH_ADV';
+
+        var fileInput = document.getElementById('uploadDocFileInput');
+        if (fileInput) fileInput.value = '';
+        var display = document.getElementById('uploadDocFileNameDisplay');
+        if (display) {
+            display.textContent = 'PDF, PNG, JPG (max 10 MB)';
+            display.classList.remove('text-blue-600', 'font-semibold');
+        }
+
+        var isMC = (type === 'MC' || type.indexOf('MC') === 0);
+        var titleEl = document.getElementById('uploadModalTitle');
+        var subEl = document.getElementById('uploadModalSubtitle');
+        if (isMC) {
+            titleEl.textContent = 'Upload MC Slip';
+            if (subEl) subEl.textContent = 'Medical certificate must be submitted within 48 hours.';
+        } else {
+            titleEl.textContent = 'Upload Receipt';
+            if (subEl) subEl.textContent = 'Cash advance receipt must be submitted within 48 hours of Proposed Use Date.';
+        }
+
+        var submitBtn = document.getElementById('uploadModalSubmitBtn');
+        var timerSpan = document.getElementById('countdownTimer');
+
+        var allowedHours = 48;
+        var baseTimeStr = isMC ? createdStr : (proposedStr || approvedStr || createdStr);
+        var baseDate = parseTimestamp(baseTimeStr);
+
+        if (uploadCountdownInterval) {
+            clearInterval(uploadCountdownInterval);
+        }
+
+        function updateCountdown() {
+            submitBtn.disabled = false;
+            submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            if (!baseDate) {
+                timerSpan.textContent = allowedHours + " hours window";
+                return;
+            }
+
+            var now = new Date().getTime();
+            var elapsed = now - baseDate.getTime();
+            var totalAllowedMs = allowedHours * 60 * 60 * 1000;
+            var remainingMs = totalAllowedMs - elapsed;
+
+            if (remainingMs <= 0) {
+                timerSpan.textContent = "OVERDUE (Escalation Active — Upload Immediately)";
+                timerSpan.classList.add('font-extrabold', 'text-red-700');
+                if (uploadCountdownInterval) {
+                    clearInterval(uploadCountdownInterval);
+                }
+            } else {
+                var totalSecs = Math.floor(remainingMs / 1000);
+                var h = Math.floor(totalSecs / 3600);
+                var m = Math.floor((totalSecs % 3600) / 60);
+                var s = totalSecs % 60;
+                timerSpan.textContent = h + "h " + (m < 10 ? "0" + m : m) + "m " + (s < 10 ? "0" + s : s) + "s";
+            }
+        }
+
+        updateCountdown();
+        uploadCountdownInterval = setInterval(updateCountdown, 1000);
+
+        document.getElementById('uploadDocumentModal').classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+    }
+
+    function closeUploadModal() {
+        if (uploadCountdownInterval) {
+            clearInterval(uploadCountdownInterval);
+        }
+        document.getElementById('uploadDocumentModal').classList.add('hidden');
+        document.body.classList.remove('overflow-hidden');
+    }
+
+    function showUploadedDocName(input) {
+        var display = document.getElementById('uploadDocFileNameDisplay');
+        if (input.files && input.files[0]) {
+            display.textContent = 'Selected: ' + input.files[0].name;
+            display.classList.add('text-blue-600', 'font-semibold');
+        }
+    }
+
+    // ── Edit Claim Modal Handlers (Staff Self-Service) ──────────────────────────
+    function toggleEditClaimFields() {
+        var typeSelect = document.getElementById('editClaimType');
+        var locGroup = document.getElementById('editClaimLocationGroup');
+        var locInput = document.getElementById('editClaimLocation');
+        if (!typeSelect || !locGroup) return;
+
+        var isAccom = (typeSelect.value === 'ACCOMMODATION');
+        locGroup.classList.toggle('hidden', !isAccom);
+        if (locInput) {
+            locInput.required = isAccom;
+        }
+    }
+
+    function openEditClaimModal(btn) {
+        var id = btn.getAttribute('data-id');
+        var type = btn.getAttribute('data-type');
+        var amount = btn.getAttribute('data-amount');
+        var date = btn.getAttribute('data-date');
+        var location = btn.getAttribute('data-location');
+        var remarks = btn.getAttribute('data-remarks');
+
+        document.getElementById('editClaimId').value = id || '';
+        if (type) document.getElementById('editClaimType').value = type;
+        document.getElementById('editClaimAmount').value = amount || '';
+        document.getElementById('editClaimDate').value = date || '';
+        var locInput = document.getElementById('editClaimLocation');
+        if (locInput) locInput.value = location || '';
+        document.getElementById('editClaimRemarks').value = remarks || '';
+
+        toggleEditClaimFields();
+
+        document.getElementById('editClaimModal').classList.remove('hidden');
+        document.body.classList.add('overflow-hidden');
+    }
+
+    function closeEditClaimModal() {
+        document.getElementById('editClaimModal').classList.add('hidden');
+        document.body.classList.remove('overflow-hidden');
+    }
+
+    // ── Claim Details (shared View Details modal) ───────────────────────────────
+    function openClaimDetailsModal(btn) {
+        var row = btn.closest('tr');
+        var items = [];
+        var tolls = [];
+        try { items = JSON.parse((row && row.getAttribute('data-pdf-items')) || '[]'); } catch (e) { items = []; }
+        try { tolls = JSON.parse(btn.getAttribute('data-tolls') || '[]'); } catch (e) { tolls = []; }
+
+        // the row's data-status is the displayed state; fall back to the stored status
+        var status = (row && row.getAttribute('data-status')) || btn.getAttribute('data-status');
+        var type = btn.getAttribute('data-type');
+        var isAdvance = type === 'ADVANCE' || type === 'CASH_ADV';
+        var proposed = btn.getAttribute('data-proposed');
+        var typeLabel = btn.getAttribute('data-type-label') || type || 'Claim';
+
+        GlosevModal.open({
+            title: typeLabel + ' Claim Details',
+            badge: GlosevModal.claimStatus(status),
+            body: GlosevModal.claimBody({
+                type:          type,
+                typeLabel:     typeLabel,
+                amount:        btn.getAttribute('data-amount'),
+                date:          (isAdvance && proposed) ? proposed : btn.getAttribute('data-date'),
+                status:        status,
+                remarks:       btn.getAttribute('data-remarks'),
+                location:      btn.getAttribute('data-location'),
+                receipt:       btn.getAttribute('data-receipt'),
+                payoutReceipt: btn.getAttribute('data-payout-receipt'),
+                origin:        btn.getAttribute('data-origin'),
+                destination:   btn.getAttribute('data-destination'),
+                distance:      btn.getAttribute('data-distance'),
+                tripType:      btn.getAttribute('data-trip-type'),
+                tripBreakdown: btn.getAttribute('data-trip-breakdown'),
+                approvedAt:    btn.getAttribute('data-approved-at'),
+                escalation:    btn.getAttribute('data-escalation'),
+                amendedAt:     btn.getAttribute('data-amended-at'),
+                amendedReason: btn.getAttribute('data-amended-reason'),
+                items:         items,
+                tolls:         tolls,
+                uploadsBase:   '{{ rtrim(url('/uploads'), '/') }}/'
+            })
+        });
+    }
+
+    // Close on escape (the View Details modal closes itself; this is for the edit dialog)
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') {
+            closeEditClaimModal();
+        }
+    });
+</script>
+
+@endpush

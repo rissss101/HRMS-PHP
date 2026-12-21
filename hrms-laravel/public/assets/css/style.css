@@ -1,0 +1,567 @@
+/* =============================================================
+   style.css — Global Stylesheet for Glosev HRMS
+   Glosev Design System
+   =============================================================
+   Rules in this file supplement Tailwind utilities with
+   animations, transitions, and component-level styles that
+   cannot be expressed purely through utility classes.
+   ============================================================= */
+
+
+/* ─────────────────────────────────────────────────────────────
+   AUTH — Card Entrance Animation
+   Applied via .auth-card on each SPA card container.
+   switchView() in auth.js removes/re-adds this class to replay
+   the animation every time a card is shown.
+   ───────────────────────────────────────────────────────────── */
+.auth-card {
+    animation: fadeSlideIn 0.25s ease-out;
+}
+
+@keyframes fadeSlideIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   AUTH — Toast Notification — Dismiss Transition
+   .toast-hidden toggled by auth.js / dashboard inline script.
+   ───────────────────────────────────────────────────────────── */
+#toast,
+#dashToast {
+    transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+#toast.toast-hidden,
+#dashToast.toast-hidden {
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   AUTH — Password Strength Checklist
+   Shown beneath the password field in the Register card.
+   JS toggles .pw-check-valid / .pw-check-invalid on each row.
+   ───────────────────────────────────────────────────────────── */
+.pw-checklist {
+    background: #fafafa;
+    border: 1px solid #e4beb9;
+    border-radius: 0.25rem;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    animation: fadeSlideIn 0.2s ease-out;
+}
+
+.pw-check-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 16px;
+    color: #5f5e5e;
+    transition: color 0.18s ease;
+}
+
+.pw-check-item .pw-check-icon {
+    font-size: 15px;
+    transition: color 0.18s ease;
+}
+
+.pw-check-item.pw-check-valid {
+    color: #006578;
+}
+.pw-check-item.pw-check-valid .pw-check-icon {
+    color: #006578;
+}
+
+.pw-check-item.pw-check-invalid {
+    color: #b7131a;
+}
+.pw-check-item.pw-check-invalid .pw-check-icon {
+    color: #b7131a;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Shell Layout
+   Fixed sidebar + scrollable main content area.
+   ───────────────────────────────────────────────────────────── */
+.glosev-sidebar {
+    width: 260px;
+    min-height: 100vh;
+    background: #f9fafb;
+    border-right: 1px solid #e5e7eb;
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 40;
+    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.glosev-main {
+    margin-left: 260px;
+    min-height: 100vh;
+    background: #f9fafb;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Top Navigation Bar
+   ───────────────────────────────────────────────────────────── */
+.glosev-topbar {
+    background: #ffffff;
+    border-bottom: 1px solid #e5e7eb;
+    padding: 0 32px;
+    height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Sidebar Navigation Links
+   ───────────────────────────────────────────────────────────── */
+.sidebar-nav-link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-radius: 0.25rem;
+    font-size: 14px;
+    font-weight: 600;
+    color: #5f5e5e;
+    text-decoration: none;
+    transition: background 0.15s ease, color 0.15s ease;
+    cursor: pointer;
+    position: relative;
+}
+
+.sidebar-nav-link:hover {
+    background: #f3f3f3;
+    color: #1a1c1c;
+}
+
+.sidebar-nav-link.active {
+    background: #ffdad6;
+    color: #b7131a;
+}
+
+.sidebar-nav-link .nav-icon {
+    font-size: 20px;
+    flex-shrink: 0;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Stat Cards
+   ───────────────────────────────────────────────────────────── */
+.stat-card {
+    background: #ffffff;
+    border: 1px solid #e4beb9;
+    border-radius: 0.5rem;
+    padding: 20px;
+    transition: box-shadow 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+}
+
+.stat-card:hover {
+    box-shadow: 0 4px 20px -4px rgba(183, 19, 26, 0.10);
+    transform: translateY(-1px);
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Widget / Panel Cards
+   ───────────────────────────────────────────────────────────── */
+.widget-card {
+    background: #ffffff;
+    border: 1px solid #e4beb9;
+    border-radius: 0.5rem;
+    overflow: hidden;
+}
+
+.widget-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid #e2e2e2;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.widget-body {
+    padding: 20px;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Leave Balance Progress Bar
+   ───────────────────────────────────────────────────────────── */
+.leave-bar-track {
+    width: 100%;
+    height: 6px;
+    background: #eeeeee;
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.leave-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #b7131a;
+    transition: width 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Role Badge
+   ───────────────────────────────────────────────────────────── */
+.role-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.role-badge.supervisor {
+    background: #ffdad6;
+    color: #b7131a;
+}
+
+.role-badge.hr {
+    background: #afecff;
+    color: #004e5d;
+}
+
+.role-badge.staff {
+    background: #e2dfde;
+    color: #474746;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Approval Row (inside Pending Approvals widget)
+   ───────────────────────────────────────────────────────────── */
+.approval-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 0;
+    border-bottom: 1px solid #eeeeee;
+    gap: 12px;
+}
+
+.approval-row:last-child {
+    border-bottom: none;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Alert Row (inside System Alerts widget)
+   ───────────────────────────────────────────────────────────── */
+.alert-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid #eeeeee;
+}
+
+.alert-item:last-child {
+    border-bottom: none;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — HR Payslip Upload Zone
+   ───────────────────────────────────────────────────────────── */
+.upload-zone {
+    border: 2px dashed #e4beb9;
+    border-radius: 0.5rem;
+    padding: 32px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+    user-select: none;
+}
+
+.upload-zone:hover,
+.upload-zone.drag-over {
+    border-color: #b7131a;
+    background: #fff8f7;
+}
+
+.upload-zone.drag-over {
+    background: #ffdad6;
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   DASHBOARD — Page Entrance Animation
+   ───────────────────────────────────────────────────────────── */
+.page-enter {
+    animation: pageEnter 0.3s ease-out;
+}
+
+@keyframes pageEnter {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+
+/* ─────────────────────────────────────────────────────────────
+   RESPONSIVE — Collapse sidebar on mobile (<768px)
+   ───────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+    .glosev-sidebar {
+        transform: translateX(-100%);
+    }
+
+    .glosev-sidebar.open {
+        transform: translateX(0);
+        box-shadow: 4px 0 24px rgba(0, 0, 0, 0.12);
+    }
+
+    .glosev-main {
+        margin-left: 0;
+    }
+
+    .glosev-topbar {
+        padding: 0 16px;
+    }
+}
+
+/* -------------------------------------------------------------
+   FORMS, BUTTONS & CROSS-BROWSER RESETS
+   Prevent Safari, Firefox, Brave from overriding form controls
+   ------------------------------------------------------------- */
+button,
+select,
+input,
+textarea {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+}
+
+.glosev-label {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #374151; /* gray-700 */
+    margin-bottom: 0.5rem;
+}
+
+.glosev-input {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    width: 100%;
+    padding: 0.625rem 1rem;
+    background-color: rgba(249, 250, 251, 0.7); /* gray-50/70 */
+    border: 1px solid #e5e7eb; /* gray-200 */
+    border-radius: 0.75rem; /* xl */
+    font-size: 0.875rem;
+    color: #1f2937; /* gray-800 */
+    transition: all 0.2s;
+    outline: none;
+}
+
+.glosev-input:focus {
+    background-color: #ffffff;
+    border-color: #dc2626; /* brand-600 */
+    box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2); /* ring-brand-500/20 */
+}
+
+/* -------------------------------------------------------------
+   BUTTONS (Global)
+   ------------------------------------------------------------- */
+.btn-primary {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding: 0.625rem 1.5rem;
+    border-radius: 0.75rem;
+    background-color: #dc2626; /* brand-600 */
+    color: #ffffff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: all 0.2s;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    border: none;
+    cursor: pointer;
+}
+.btn-primary:hover {
+    background-color: #b91c1c; /* brand-700 */
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+
+.btn-secondary {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding: 0.625rem 1.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e5e7eb;
+    background-color: transparent;
+    color: #4b5563; /* gray-600 */
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s;
+    cursor: pointer;
+}
+.btn-secondary:hover {
+    background-color: #f9fafb; /* gray-50 */
+    color: #111827; /* gray-900 */
+}
+
+/* -------------------------------------------------------------
+   LEAVE PAGE SPECIFIC
+   ------------------------------------------------------------- */
+.leave-stat-card {
+    background-color: #ffffff;
+    border-radius: 1rem; /* 2xl */
+    padding: 1.5rem;
+    border: 1px solid #e5e7eb;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    transition: box-shadow 0.2s;
+}
+.leave-stat-card:hover {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+}
+.leave-stat-card.disabled-card {
+    opacity: 0.6;
+    background-color: #f9fafb;
+    pointer-events: none;
+}
+
+.leave-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    border: 1px solid transparent;
+}
+.badge-pending {
+    background-color: #fffbeb; /* amber-50 */
+    color: #b45309; /* amber-700 */
+    border-color: #fde68a; /* amber-200 */
+}
+.badge-approved {
+    background-color: #ecfdf5; /* emerald-50 */
+    color: #047857; /* emerald-700 */
+    border-color: #a7f3d0; /* emerald-200 */
+}
+.badge-rejected {
+    background-color: #fef2f2; /* red-50 */
+    color: #b91c1c; /* red-700 */
+    border-color: #fecaca; /* red-200 */
+}
+
+/* -------------------------------------------------------------
+   CLAIMS MODULE
+   ------------------------------------------------------------- */
+
+/* Tab buttons */
+.claim-tab-active {
+    color: #b7131a;
+    border-bottom: 2px solid #b7131a;
+    font-weight: 600;
+    padding-bottom: 10px;
+}
+
+.claim-tab-inactive {
+    color: #5f5e5e;
+    border-bottom: 2px solid transparent;
+    padding-bottom: 10px;
+    transition: color 0.15s ease;
+}
+
+.claim-tab-inactive:hover {
+    color: #1a1c1c;
+}
+
+/* Mileage map */
+#mileageMap {
+    height: 280px;
+    width: 100%;
+    border-radius: 0.5rem;
+    border: 1px solid #e4beb9;
+    z-index: 0;
+}
+
+/* Upload zone (claims) */
+.claim-upload-zone {
+    border: 2px dashed #e4beb9;
+    border-radius: 0.5rem;
+    padding: 28px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background 0.2s ease;
+    user-select: none;
+}
+
+.claim-upload-zone:hover,
+.claim-upload-zone.drag-over {
+    border-color: #b7131a;
+    background: #fff8f7;
+}
+
+/* Alert banner */
+.claim-alert-banner {
+    background-color: #ffdad6;
+    border: 1px solid #e4beb9;
+    border-radius: 0.5rem;
+    padding: 12px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* Glosev Brand Red Validation Helpers */
+.text-glosev-red {
+    color: #b7131a !important;
+}
+.border-glosev-red {
+    border-color: #b7131a !important;
+}
+.focus\:ring-glosev-red:focus {
+    box-shadow: 0 0 0 2px rgba(183, 19, 26, 0.2) !important;
+}
+
+/* Dropdown Arrow Reset: Prevents Tailwind forms background SVG colliding with custom expand_more icons */
+select.glosev-input,
+select.appearance-none {
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    appearance: none !important;
+    background-image: none !important;
+}
+
+

@@ -35,4 +35,13 @@ return [
         ],
     ],
 
+    'google' => [
+        'maps_key' => env('GOOGLE_MAPS_API_KEY'),
+        'calendar_key' => env('GOOGLE_CALENDAR_API_KEY'),
+    ],
+
+    'gemini' => [
+        'key' => env('GEMINI_API_KEY'),
+    ],
+
 ];

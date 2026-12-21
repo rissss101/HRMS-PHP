@@ -1,0 +1,66 @@
+/* =============================================================
+   Row action cells: fixed-width slots
+
+   Problem this solves: action buttons used to sit in one right-aligned
+   group, so a row with fewer buttons pushed its first button (Details)
+   to the right and the Details buttons no longer lined up.
+
+   Usage:
+     <td class="... text-right whitespace-nowrap">
+       <div class="act-cell">
+         <span class="act-slot act-w-details"> ...Details button... </span>
+         <span class="act-slot act-w-receipt"> ...Receipt / Edit, or nothing... </span>
+       </div>
+     </td>
+
+   Every row renders the same slots in the same order, empty when a button
+   does not apply, so each button keeps the same horizontal position.
+   Plain CSS (no Tailwind dependency) so it works on every page.
+   ============================================================= */
+.act-cell {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+.act-cell--tight {
+    gap: 0.375rem;
+}
+.act-slot {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+}
+.act-slot > form {
+    margin: 0;
+}
+
+/* Slot widths: each is a few pixels wider than the widest button that can sit in it
+   (natural widths measured in Chrome with the Inter font; the margin covers fallback fonts) */
+.act-w-details    { width: 6.25rem; }  /* history "Details" (icon + label)      natural 93.7px  */
+.act-w-receipt    { width: 6.5rem; }   /* Claim History: Edit / Receipt         natural 98.4px  */
+.act-w-edit       { width: 8rem; }     /* Leave History: Edit / Upload MC       natural 122.5px */
+.act-w-cancel     { width: 6.5rem; }   /* Leave History: Cancel                 natural 94.5px  */
+.act-w-view       { width: 7rem; }     /* Approval page: "View Details"         natural 106.5px */
+.act-w-approve    { width: 4.75rem; }  /* Approval page: Approve (or "Expired") natural 73.2px  */
+.act-w-reject     { width: 4.25rem; }  /* Approval page: Reject                 natural 61.8px  */
+.act-w-view-hr    { width: 7.25rem; }  /* HR approvals: "View Details" + icon   natural 111.7px */
+.act-w-amend      { width: 5.5rem; }   /* HR approvals: Amend                   natural 81.1px  */
+.act-w-approve-hr { width: 5.75rem; }  /* HR approvals: Approve                 natural 89px    */
+.act-w-reject-hr  { width: 5.25rem; }  /* HR approvals: Reject                  natural 75.8px  */
+
+/* Greyed-out, non-clickable button (e.g. Receipt before the claim is paid).
+   The wrapper carries the tooltip and the not-allowed cursor; the button itself
+   ignores the pointer, so there is no hover effect. */
+.act-disabled-wrap {
+    display: inline-flex;
+    cursor: not-allowed;
+}
+.act-btn-disabled {
+    color: #9ca3af;              /* gray-400 */
+    background-color: #f9fafb;   /* gray-50 */
+    border: 1px solid #e5e7eb;   /* gray-200 */
+    cursor: not-allowed;
+    pointer-events: none;
+}

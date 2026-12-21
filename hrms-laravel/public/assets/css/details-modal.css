@@ -1,0 +1,27 @@
+/* =============================================================
+   Shared View Details modal (see assets/js/details-modal.js)
+
+   .gdm-btn mirrors .btn-secondary from style.css declaration for
+   declaration. It exists so the modal's buttons look identical on
+   pages that do not load style.css (for example the HR Approvals
+   pages, where style.css would clash with their own .stat-card).
+   If .btn-secondary in style.css ever changes, change it here too.
+   ============================================================= */
+.gdm-btn {
+    -webkit-appearance: none;
+    -moz-appearance: none;
+    appearance: none;
+    padding: 0.625rem 1.25rem;
+    border-radius: 0.75rem;
+    border: 1px solid #e5e7eb;
+    background-color: transparent;
+    color: #4b5563; /* gray-600 */
+    font-size: 0.875rem;
+    font-weight: 500;
+    transition: all 0.2s;
+    cursor: pointer;
+}
+.gdm-btn:hover {
+    background-color: #f9fafb; /* gray-50 */
+    color: #111827; /* gray-900 */
+}

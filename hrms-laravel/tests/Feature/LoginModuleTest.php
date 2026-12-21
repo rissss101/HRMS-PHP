@@ -1,0 +1,168 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Tests\LocalDatabaseTestCase;
+
+class LoginModuleTest extends LocalDatabaseTestCase
+{
+    private function signIn(User $user, string $password = self::PASSWORD)
+    {
+        return $this->post('/auth/login', ['email' => $user->email, 'password' => $password]);
+    }
+
+    public function test_pages_render(): void
+    {
+        foreach (['/auth', '/auth.jsp', '/login', '/Auth', '/admin/login'] as $url) {
+            $this->get($url)->assertOk();
+        }
+
+        $this->get('/auth?view=register&error='.urlencode('<script>x</script>'))
+            ->assertOk()
+            ->assertSee('data-initial-card="registerCard"', false)
+            ->assertSee('data-email-domains="glosev.com"', false)
+            ->assertDontSee('<script>x</script>', false);
+    }
+
+    public function test_login_upgrades_the_old_hash(): void
+    {
+        $user = $this->staff();
+
+        $this->signIn($user)->assertRedirect(route('dashboard'));
+
+        $this->assertAuthenticatedAs($user, 'web');
+        $this->assertStringStartsWith('$2', $user->fresh()->password_hash);
+        $this->get('/dashboard')->assertOk()->assertSee('Log Out')->assertSee('Technical')->assertDontSee('Finance Payouts');
+    }
+
+    public function test_hash_is_kept_when_rehashing_is_off(): void
+    {
+        config(['hrms.rehash_passwords' => false]);
+        $user = $this->staff();
+
+        $this->signIn($user)->assertRedirect(route('dashboard'));
+        $this->assertSame($user->password_hash, $user->fresh()->password_hash);
+    }
+
+    public function test_wrong_password_and_disabled_account_fail(): void
+    {
+        $this->signIn($this->staff(), 'nope')->assertSessionHas('error', 'Invalid credentials or disabled account');
+        $this->signIn($this->staff(['account_status' => 'DISABLED']))->assertSessionHas('error', 'Invalid credentials or disabled account');
+        $this->assertGuest('web');
+    }
+
+    public function test_sixth_attempt_is_blocked_for_a_minute(): void
+    {
+        $user = $this->staff();
+
+        foreach (range(1, 5) as $i) {
+            $this->signIn($user, 'nope');
+        }
+
+        $this->signIn($user)->assertSessionHas('error', fn ($m) => str_starts_with($m, 'Too many attempts.'));
+        $this->assertGuest('web');
+
+        $this->travel(61)->seconds();
+        $this->signIn($user)->assertRedirect(route('dashboard'));
+    }
+
+    public function test_redirects_after_login(): void
+    {
+        $this->signIn($this->staff(['is_onboarded' => 0]))->assertRedirect(route('onboarding.show'));
+        $this->signIn($this->staff(['role_id' => 5]))->assertRedirect(route('admin.dashboard'));
+        $this->get('/admin/dashboard')->assertOk()->assertSee('Superadmin Console');
+        $this->post('/admin/logout')->assertRedirect(route('admin.login'));
+        $this->assertGuest('web');
+    }
+
+    public function test_logout_ends_both_logins(): void
+    {
+        $this->actingAs($this->admin(), 'admin');
+        $this->actingAs($this->staff(), 'web');
+
+        $this->post('/logout')->assertRedirect(route('login'));
+        $this->assertGuest('web');
+        $this->assertGuest('admin');
+    }
+
+    public function test_admin_login_and_logout_keeps_separate_staff_login(): void
+    {
+        $admin = $this->admin();
+        $this->signIn($this->staff());
+
+        $this->post('/admin/login', ['username' => $admin->username, 'password' => self::PASSWORD])
+            ->assertRedirect(route('admin.dashboard'));
+        $this->get('/admin/dashboard')->assertOk()->assertSee('HR Admin Portal')->assertSee('Upload Payslips');
+
+        $this->post('/admin/logout')->assertRedirect(route('admin.login'));
+        $this->assertGuest('admin');
+        $this->assertAuthenticated('web');
+        $this->get('/admin/dashboard')->assertRedirect(route('admin.login'));
+    }
+
+    public function test_registration_rules(): void
+    {
+        $valid = [
+            'email' => 'phpunit.new@glosev.com', 'password' => self::PASSWORD, 'confirmPassword' => self::PASSWORD,
+            'fullName' => 'New Person', 'roleId' => '1', 'departmentId' => '4', 'employmentType' => 'Permanent',
+            'phone' => '0100000000', 'address' => 'Test address',
+        ];
+        $cases = [
+            'Passwords do not match.' => ['confirmPassword' => 'other'],
+            'Only @glosev.com emails are allowed.' => ['email' => 'someone@gmail.com'],
+            'Password must contain at least one uppercase letter.' => ['password' => 'abcdef1!x', 'confirmPassword' => 'abcdef1!x'],
+            'Invalid role selection. Please choose Staff or Supervisor.' => ['roleId' => '3'],
+            'Intern duration must be between 2 and 6 months.' => ['employmentType' => 'Intern', 'internDuration' => '7'],
+        ];
+
+        foreach ($cases as $message => $change) {
+            $this->post('/auth/register', $change + $valid)->assertSessionHas('error', $message);
+        }
+
+        $this->assertDatabaseMissing('users', ['email' => $valid['email']]);
+    }
+
+    public function test_register_then_activate(): void
+    {
+        $email = 'phpunit.new@glosev.com';
+
+        $this->post('/auth/register', [
+            'email' => $email, 'password' => self::PASSWORD, 'confirmPassword' => self::PASSWORD,
+            'fullName' => 'New Person', 'roleId' => '1', 'departmentId' => '4', 'employmentType' => 'Permanent',
+            'phone' => '0100000000', 'address' => 'Test address',
+        ])->assertSessionHas('message', 'Please enter the activation code sent to your email.');
+
+        $user = User::where('email', $email)->firstOrFail();
+        $this->assertSame('DISABLED', $user->account_status);
+        $this->assertSame(10001, (int) $user->manager_id); // the Technical department's supervisor
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $user->activation_code);
+
+        $this->post('/auth/activate', ['email' => $email, 'code' => 'wrong'])->assertSessionHas('error', 'Invalid activation code.');
+        $this->post('/auth/activate', ['email' => $email, 'code' => $user->activation_code])
+            ->assertSessionHas('message', 'Account activated successfully. You may now log in.');
+        $this->assertSame('ENABLED', $user->fresh()->account_status);
+    }
+
+    public function test_files_need_login_and_cannot_leave_the_folder(): void
+    {
+        $this->get('/Upload/Employees/10008/CV_document.pdf')->assertRedirect(route('login'));
+
+        $this->actingAs($this->staff(['role_id' => 3]), 'web'); // Employees files: HR, Superadmin, owner
+
+        foreach (['/Upload/Employees/10008/CV_document.pdf', '/uploads/Employees/10008/CV_document.pdf',
+            '/Employees/10008/CV_document.pdf', '/claim/Upload/Employees/10008/CV_document.pdf'] as $url) {
+            $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
+        }
+
+        $this->get('/uploads/..%2F..%2F..%2F..%2F.env')->assertNotFound();
+        $this->get('/uploads/nothing.pdf')->assertNotFound();
+    }
+
+    public function test_admin_can_open_files(): void
+    {
+        $this->actingAs($this->admin(), 'admin');
+        $this->get('/Upload/Employees/10008/CV_document.pdf')->assertOk();
+    }
+}
