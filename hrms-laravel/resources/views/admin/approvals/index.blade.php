@@ -353,7 +353,7 @@
                             @foreach ($ceoClaims as $cl)
                             @php
                                 $clStatus = strtoupper($cl->status ?? 'PENDING');
-                                $isPending = in_array($clStatus, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'INCOMPLETE'], true);
+                                $isPending = in_array($clStatus, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'], true);
                                 [$bIcon, $bText, $bClass] = $badge('claim', $cl->status);
                             @endphp
                             <tr class="hover:bg-slate-50 transition-colors">
@@ -1040,6 +1040,10 @@
                     <label class="block text-xs font-bold text-amber-900 mb-1">Reason for Amendment <span class="text-red-500">* (Mandatory)</span></label>
                     <textarea name="amendmentReason" id="amend-leave-reason" rows="2" class="w-full text-sm rounded border-amber-300 focus:border-amber-600 focus:ring-amber-200 p-2 bg-white" placeholder="Provide audit justification for amending this approved leave..." required></textarea>
                 </div>
+                <label class="flex items-start gap-2 text-xs text-gray-700 cursor-pointer" for="amend-leave-over">
+                    <input type="checkbox" name="allowOverBalance" id="amend-leave-over" value="1" class="mt-0.5 rounded border-gray-300" />
+                    <span><strong>Allow over balance</strong> &ndash; save even if Annual or Medical Leave does not cover the days (recorded in the audit log).</span>
+                </label>
             </form>
         </div>
         <div class="px-5 py-4 border-t border-gray-100 flex justify-end gap-2 bg-gray-50">
@@ -1329,6 +1333,7 @@
         document.getElementById('amend-leave-days').value = days || '1';
         document.getElementById('amend-leave-remarks').value = remarks || '';
         document.getElementById('amend-leave-reason').value = '';
+        document.getElementById('amend-leave-over').checked = false;
         const modal = document.getElementById('amendLeaveModal');
         if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
     }

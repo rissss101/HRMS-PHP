@@ -52,8 +52,12 @@ class DocumentUploadController extends Controller
         $user = auth('web')->user();
         $userId = (int) ($user?->id ?? 0);
 
-        if (! $isLeave && ($claim = $claims->find($recordId)) !== null && $claim->isAwaitingProposedDate()) {
+        $claim = $isLeave ? null : $claims->find($recordId);
+        if ($claim !== null && $claim->isAwaitingProposedDate()) {
             return $this->back(false, 'error', 'Receipt can only be uploaded on or after the Proposed Use Date ('.$claim->effectiveProposedDate()->format('Y-m-d').').');
+        }
+        if ($claim !== null && $claim->isBeforeApproval()) { // B8
+            return $this->back(false, 'error', 'Receipt can only be uploaded after the cash advance has been approved.');
         }
 
         try {
@@ -69,7 +73,7 @@ class DocumentUploadController extends Controller
         $updated = $isLeave ? $leaves->uploadMcSlip($recordId, $userId, $url) : $claims->uploadReceipt($recordId, $userId, $url);
 
         if (! $updated) {
-            return $this->back($isLeave, 'error', 'Failed to update document. Please ensure the record is currently in INCOMPLETE or PENDING status.');
+            return $this->back($isLeave, 'error', 'Failed to update document. Please ensure the record is currently in INCOMPLETE or '.($isLeave ? 'PENDING' : 'APPROVED').' status.');
         }
 
         if ($isLeave) {

@@ -35,12 +35,16 @@ class FileEncryptionTest extends LocalDatabaseTestCase
         Storage::fake('uploads');
         Storage::disk('uploads')->put('Leave/old_slip.txt', 'OLD-PLAIN-SLIP');
 
-        $this->actingAs($this->staff())->get('/Upload/Leave/old_slip.txt')->assertOk();
+        $owner = $this->staff();
+        \Illuminate\Support\Facades\DB::table('leave_requests')->insert(['user_id' => $owner->id, 'leave_type' => 'MC', 'start_date' => '2090-01-03',
+            'end_date' => '2090-01-03', 'total_days' => 1, 'status' => 'PENDING', 'mc_slip_url' => 'Leave/old_slip.txt']);
+
+        $this->actingAs($owner)->get('/Upload/Leave/old_slip.txt')->assertOk();
 
         $this->artisan('hrms:encrypt-files', ['--no-backup' => true])->assertSuccessful();
         $this->assertStringStartsWith(FileVault::MAGIC, Storage::disk('uploads')->get('Leave/old_slip.txt'));
 
         $this->artisan('hrms:encrypt-files', ['--no-backup' => true])->expectsOutputToContain('0 file(s) to encrypt, 1 already')->assertSuccessful();
-        $this->actingAs($this->staff())->get('/Upload/Leave/old_slip.txt')->assertOk();
+        $this->actingAs($owner)->get('/Upload/Leave/old_slip.txt')->assertOk();
     }
 }

@@ -9,7 +9,7 @@
         $activePage = str_contains($uri, 'UploadPayslips') || str_contains($uri, 'upload_payslips') ? 'upload_payslips' : 'dashboard';
     }
     $totalEmployees = $totalEmployees ?? \App\Models\User::count();
-    $pendingActivations = $pendingActivations ?? \App\Models\User::whereIn('account_status', ['INACTIVE', 'PENDING'])->count();
+    $pendingActivations = $pendingActivations ?? app(\App\Services\AdminService::class)->pendingActivations();
     // CEO pending counts are passed in by the approvals page (module 8b).
     $totalCeoPending = $isSuperAdmin ? 0 : ($totalCeoPending ?? 0);
 @endphp
@@ -97,13 +97,15 @@
             Global History &amp; Reports
         </a>
 
-        <span class="nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-400 font-medium text-sm cursor-not-allowed opacity-50" title="Coming soon">
+        <!-- Superadmin: new registrations to approve (listed first on the user management page) -->
+        <a href="{{ route('admin.users.index') }}" id="nav-activations"
+           class="nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline">
             <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
             Activations
             @if ($pendingActivations > 0)
             <span class="nav-badge ml-auto bg-amber-400 text-white px-2 py-0.5 rounded-full">{{ $pendingActivations }}</span>
             @endif
-        </span>
+        </a>
         @else
         <!-- HR Admin: View-only Employee Directory -->
         <a href="{{ url('/') }}/admin/dashboard"

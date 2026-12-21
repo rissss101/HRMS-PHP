@@ -79,6 +79,10 @@ class DashboardController extends Controller
             return $this->back('error', 'Invalid employee ID.');
         }
 
+        if ($refusal = $this->admin->statusRefusal($id, $status)) {
+            return $this->back('error', $refusal);
+        }
+
         return $this->admin->setStatus($id, strtoupper(trim($status)))
             ? $this->back('success', 'Employee status updated to '.AdminService::storedStatus($status).'.')
             : $this->back('error', 'Failed to update employee status.');
@@ -97,6 +101,10 @@ class DashboardController extends Controller
         $rid = $this->int($roleId);
         if ($uid === null || $rid === null) {
             return $this->back('error', 'Invalid ID format.');
+        }
+
+        if ($refusal = $this->admin->roleRefusal($uid, $rid)) {
+            return $this->back('error', $refusal);
         }
 
         return $this->admin->setRole($uid, $rid)

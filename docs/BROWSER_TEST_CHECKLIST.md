@@ -39,7 +39,7 @@ The test accounts' password was printed when they were created. If you no longer
 
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
-| 3.1 | New account | Register, take the code from the mail log, activate, sign in | Onboarding page opens | Pass |
+| 3.1 | New account, SA | Register; SA approves it (12.5); take the code from the mail log, open the link in it, activate, sign in | Onboarding page opens | Pass (server). Changed 21 December: check by hand |
 | 3.2 | New account | Account number with 9 digits, then 17 | Refused; only 10–16 digits accepted | Pass |
 | 3.3 | New account | Complete with IC and CV files (PDF, over 2 MB) | "Welcome to Glosev HRMS! Your profile setup is complete." | Pass |
 | 3.4 | ST | Edit contact details | Saved and shown after reload | Pass |
@@ -94,6 +94,8 @@ The test accounts' password was printed when they were created. If you no longer
 | 7.5 | ST | Medical claims above RM 300 in the year | Refused with the remaining balance | Pass |
 | 7.6 | ST | "Request Cash Advance" with a future date | Submitted | Pass |
 | 7.7 | ST, SV | SV approves it; on or after the use date ST uploads a receipt | `APPROVED`, then `PENDING_VERIFICATION` | Pass |
+| 7.9 | ST | Meal claim without a receipt | Refused: "A receipt is required for this type of claim. …" | New, not run by hand |
+| 7.10 | ST | Edit a pending Purchase claim: change an item, add one, remove one | Amount follows the items and cannot be typed | New, not run by hand |
 | 7.8 | ST | Edit a pending claim; export PDF | Saved; PDF downloads | Pass (server). Check by hand: PDF download |
 
 ## Module 8: Approvals
@@ -148,6 +150,8 @@ The test accounts' password was printed when they were created. If you no longer
 | 12.2 | SA | Deactivate a test employee; try to sign in as them; Activate | Sign-in refused, then works | Pass |
 | 12.3 | SA | Change a test employee's role (then change it back) | Saved | Pass |
 | 12.4 | AH | Try to deactivate someone | No button, or refused (403) | Pass |
+| 12.5 | SA | Sidebar "Activations", press Approve on a new registration | "AWAITING APPROVAL" becomes "CODE SENT"; the code is in the mail log | New, not run by hand |
+| 12.6 | New account | Before the approval, try to sign in | "Invalid credentials or disabled account" | New, not run by hand |
 
 ## Module 13: Payroll
 
@@ -157,6 +161,8 @@ The test accounts' password was printed when they were created. If you no longer
 | 13.2 | AH | Bulk upload for three employees, then repeat | Uploaded; the repeat replaces, no duplicates | Pass |
 | 13.3 | SA | Open the upload page | Read only | Pass |
 | 13.4 | ST | My Payslips, choose year, open the file | Own payslips and EA forms only | Pass |
+| 13.5 | ST, SV, HR | Open another employee's payslip address; open `/UploadPayslips` | 403; back to the dashboard with a message | New, not run by hand |
+| 13.6 | SV, CEO | "Performance Summary" in the sidebar | SV sees direct reports only, CEO everyone | New, not run by hand |
 
 ## Module 14: HR directory and documents
 

@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\PayrollDocument;
 use App\Models\SuperAdmin;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\UploadedFile;
@@ -16,28 +15,48 @@ class PayrollService
 {
     public function __construct(private FileVault $vault) {}
 
-    /** UploadPayslipController.isAuthorized, unchanged. */
-    public function canDistribute(?SuperAdmin $admin, ?User $user): bool
+    /** Changed on request (2026-12-21, P9): only an HR Admin of the admin portal uploads or replaces payroll documents. */
+    public function canUpload(?SuperAdmin $admin): bool
     {
-        if ($admin) {
-            return true;
-        }
+        return (bool) $admin?->isHrAdmin();
+    }
 
-        if (! $user) {
-            return false;
-        }
+    /** The distribution page itself: HR Admin, and Superadmin read-only. */
+    public function canOpenPage(?SuperAdmin $admin): bool
+    {
+        return $this->canUpload($admin) || (bool) $admin?->isSuperadmin();
+    }
 
-        if (in_array((int) $user->role_id, [3, 4], true)) {
-            return true;
-        }
+    public function employeeExists(int $userId): bool
+    {
+        return DB::table('users')->where('id', $userId)->exists();
+    }
 
-        return strcasecmp((string) $user->sessionDepartment(), 'HR') === 0
-            || in_array(strtolower((string) $user->roleName()), ['hr', 'ceo', 'super admin'], true);
+    private function isEaForm(string $type): bool
+    {
+        return in_array(strtoupper($type), ['EAFORM', 'EA_FORM'], true);
+    }
+
+    /** The EA form already stored for the year, whatever month it was saved under; the "Annual" one first. */
+    private function existingEaForm(int $userId, int $year): ?int
+    {
+        return PayrollDocument::where('user_id', $userId)->where('period_year', $year)
+            ->whereRaw("UPPER(document_type) IN ('EAFORM', 'EA_FORM')")
+            ->orderByRaw("period_month = 'Annual' DESC")->orderByDesc('uploaded_at')->orderByDesc('id')->value('id');
     }
 
     /** Stores the file as Payroll/empId_TYPE_Month_Year.ext and upserts its row. */
     public function save(UploadedFile $file, int $userId, string $type, ?string $month, int $year): bool
     {
+        // B72: no file is kept for somebody who does not exist.
+        if (! $this->employeeExists($userId)) {
+            return false;
+        }
+        // B68: an EA form covers a whole year, so a month sent with it is ignored.
+        if ($this->isEaForm($type)) {
+            $month = null;
+        }
+
         $original = (string) $file->getClientOriginalName();
         $dot = strrpos($original, '.');
         $extension = $dot === false ? '.pdf' : '.'.preg_replace('/[^a-zA-Z0-9]/', '', substr($original, $dot + 1));
@@ -52,6 +71,11 @@ class PayrollService
         }
 
         try {
+            if ($this->isEaForm($type) && ($existing = $this->existingEaForm($userId, $year)) !== null) {
+                return PayrollDocument::whereKey($existing)->update(['document_type' => $type, 'period_month' => 'Annual',
+                    'file_path' => 'Payroll/'.$name, 'uploaded_at' => DB::raw('CURRENT_TIMESTAMP')]) >= 0;
+            }
+
             return DB::affectingStatement(
                 'INSERT INTO payroll_documents (user_id, document_type, period_month, period_year, file_path, uploaded_at) '
                 .'VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) '

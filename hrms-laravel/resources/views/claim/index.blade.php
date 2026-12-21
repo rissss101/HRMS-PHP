@@ -883,6 +883,7 @@
             @csrf
             <input type="hidden" name="action" value="editClaim" />
             <input type="hidden" name="claimId" id="editClaimId" value="" />
+            <input type="hidden" name="linesEdited" value="1" />
 
             <div class="grid grid-cols-2 gap-3">
                 <div class="flex flex-col gap-1">
@@ -905,13 +906,25 @@
                 </div>
             </div>
 
+            <!-- Purchase items / mileage tolls: the amount above is their total -->
+            <div class="flex flex-col gap-2 hidden" id="editClaimLinesGroup">
+                <div class="flex items-center justify-between">
+                    <span class="glosev-label font-bold text-xs" id="editClaimLinesLabel">Items</span>
+                    <button type="button" onclick="addEditClaimLine()" class="text-xs font-semibold text-primary hover:underline flex items-center gap-1">
+                        <span class="material-symbols-outlined text-[16px]">add</span> <span id="editClaimLinesAdd">Add Item</span>
+                    </button>
+                </div>
+                <div id="editClaimLines" class="flex flex-col gap-2"></div>
+                <p class="text-[11px] text-gray-500" id="editClaimLinesHint"></p>
+            </div>
+
             <div class="flex flex-col gap-1 hidden" id="editClaimLocationGroup">
                 <label class="glosev-label font-bold text-xs" for="editClaimLocation">Location <span class="text-primary">*</span></label>
                 <input type="text" name="location" id="editClaimLocation" class="glosev-input py-2 text-sm" placeholder="e.g. Hilton Hotel Kuala Lumpur / City" />
             </div>
 
             <div class="flex flex-col gap-1">
-                <label class="glosev-label font-bold text-xs" for="editClaimDate">Date of Expense / Purchase</label>
+                <label class="glosev-label font-bold text-xs" for="editClaimDate" id="editClaimDateLabel">Date of Expense / Purchase</label>
                 <input type="date" name="purchaseDate" id="editClaimDate" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" class="glosev-input py-2 text-sm" />
             </div>
 
@@ -920,8 +933,8 @@
                 <textarea name="remarks" id="editClaimRemarks" rows="3" class="glosev-input resize-none text-sm" required placeholder="Describe the expense purpose..."></textarea>
             </div>
 
-            <div class="flex flex-col gap-1">
-                <label class="glosev-label font-bold text-xs" for="editClaimReceipt">Receipt File (Optional Replacement)</label>
+            <div class="flex flex-col gap-1" id="editClaimReceiptGroup">
+                <label class="glosev-label font-bold text-xs" for="editClaimReceipt" id="editClaimReceiptLabel">Receipt File (Optional Replacement)</label>
                 <input type="file" name="receipt" id="editClaimReceipt" accept=".pdf,.png,.jpg,.jpeg" class="text-xs text-gray-500 file:mr-2 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-primary hover:file:bg-blue-100" />
             </div>
 
@@ -1068,6 +1081,102 @@
         if (locInput) {
             locInput.required = isAccom;
         }
+
+        // An advance has a future date of use and no receipt yet; the other types have a past date.
+        var isAdvance = typeSelect.value === 'CASH_ADV';
+        var wasAdvance = editClaim.type === 'CASH_ADV';
+        var dateInput = document.getElementById('editClaimDate');
+        var tomorrow = '{{ $minProposedDate }}';
+        document.getElementById('editClaimDateLabel').textContent = isAdvance ? 'Proposed Date of Use' : 'Date of Expense / Purchase';
+        dateInput.min = isAdvance ? (wasAdvance && editClaim.date && editClaim.date < tomorrow ? editClaim.date : tomorrow) : '{{ $minClaimDate }}';
+        dateInput.max = isAdvance ? '' : '{{ $maxClaimDate }}';
+        dateInput.required = isAdvance || wasAdvance;
+        dateInput.value = isAdvance === wasAdvance ? (dateInput.value || editClaim.date) : '';
+
+        var receiptInput = document.getElementById('editClaimReceipt');
+        var needsReceipt = !isAdvance && !editClaim.hasReceipt && ['MILEAGE', 'ACCOMMODATION'].indexOf(typeSelect.value) === -1;
+        document.getElementById('editClaimReceiptGroup').classList.toggle('hidden', isAdvance);
+        document.getElementById('editClaimReceiptLabel').textContent = needsReceipt ? 'Receipt File (Required)' : 'Receipt File (Optional Replacement)';
+        receiptInput.required = needsReceipt;
+
+        renderEditClaimLines(typeSelect.value);
+    }
+
+    // The claim being edited, as it was when the dialog opened
+    var editClaim = { type: '', date: '', amount: '', items: [], tolls: [], distanceAmount: 0, hasReceipt: false };
+
+    /** Purchase items or mileage tolls; the amount of such a claim is calculated and cannot be typed. */
+    function renderEditClaimLines(type) {
+        var isPurchase = type === 'PURCHASE';
+        var hasLines = isPurchase || type === 'MILEAGE';
+        var amount = document.getElementById('editClaimAmount');
+
+        document.getElementById('editClaimLinesGroup').classList.toggle('hidden', !hasLines);
+        document.getElementById('editClaimLines').innerHTML = '';
+        amount.readOnly = hasLines;
+        amount.classList.toggle('bg-gray-100', hasLines);
+        if (!hasLines) return;
+
+        document.getElementById('editClaimLinesLabel').textContent = isPurchase ? 'Purchase Items' : 'Tolls';
+        document.getElementById('editClaimLinesAdd').textContent = isPurchase ? 'Add Item' : 'Add Toll';
+        document.getElementById('editClaimLinesHint').textContent = isPurchase
+            ? 'The amount is the total of the items.'
+            : 'The amount is RM ' + editClaim.distanceAmount.toFixed(2) + ' for the distance plus the tolls.';
+
+        (isPurchase ? editClaim.items : editClaim.tolls).forEach(addEditClaimLine);
+        if (isPurchase && editClaim.items.length === 0) addEditClaimLine();
+        updateEditClaimTotal();
+    }
+
+    function addEditClaimLine(line) {
+        line = line || {};
+        var isPurchase = document.getElementById('editClaimType').value === 'PURCHASE';
+        var row = document.createElement('div');
+        row.className = 'flex items-center gap-2';
+
+        var field = function (tag, name, value, cls) {
+            var el = document.createElement(tag);
+            el.name = name;
+            el.className = 'glosev-input py-2 text-sm ' + cls;
+            if (tag === 'select') {
+                var options = PURCHASE_CATEGORIES.slice();
+                if (value && options.indexOf(value) === -1) options.push(value);
+                options.forEach(function (text) { el.add(new Option(text, text)); });
+            }
+            if (value !== undefined && value !== null && value !== '') el.value = value;
+            row.appendChild(el);
+            return el;
+        };
+
+        if (isPurchase) {
+            field('select', 'itemCategory[]', line.category, 'w-1/3');
+            field('input', 'itemDescription[]', line.description, 'flex-1 min-w-0').required = true;
+        } else {
+            field('input', 'tollName[]', line.name, 'flex-1 min-w-0').placeholder = 'Toll plaza name';
+        }
+        var amount = field('input', isPurchase ? 'itemAmount[]' : 'tollAmount[]', Number(line.amount || 0).toFixed(2), 'edit-claim-line-amount w-24');
+        amount.type = 'number';
+        amount.min = '0';
+        amount.step = '0.01';
+        amount.required = true;
+        amount.addEventListener('input', updateEditClaimTotal);
+
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Remove line');
+        remove.className = 'text-gray-400 hover:text-red-600 shrink-0';
+        remove.innerHTML = '<span class="material-symbols-outlined text-[18px]">delete</span>';
+        remove.addEventListener('click', function () { row.remove(); updateEditClaimTotal(); });
+        row.appendChild(remove);
+
+        document.getElementById('editClaimLines').appendChild(row);
+        updateEditClaimTotal();
+    }
+
+    function updateEditClaimTotal() {
+        var total = document.getElementById('editClaimType').value === 'MILEAGE' ? editClaim.distanceAmount : 0;
+        document.querySelectorAll('.edit-claim-line-amount').forEach(function (input) { total += parseFloat(input.value) || 0; });
+        document.getElementById('editClaimAmount').value = total.toFixed(2);
     }
 
     function openEditClaimModal(btn) {
@@ -1078,7 +1187,21 @@
         var location = btn.getAttribute('data-location');
         var remarks = btn.getAttribute('data-remarks');
 
+        var parse = function (text) { try { return JSON.parse(text || '[]') || []; } catch (e) { return []; } };
+        var row = btn.closest('tr');
+        type = { ADVANCE: 'CASH_ADV', MC_EXPENSE: 'MEDICAL' }[type] || type;
+        editClaim = {
+            type: type, date: date || '', amount: amount || '',
+            items: parse(row && row.getAttribute('data-pdf-items')),
+            tolls: parse(btn.getAttribute('data-tolls')),
+            distanceAmount: parseFloat(btn.getAttribute('data-distance-amount')) || 0,
+            hasReceipt: btn.getAttribute('data-has-receipt') === '1'
+        };
+
         document.getElementById('editClaimId').value = id || '';
+        document.getElementById('editClaimReceipt').value = '';
+        // A mileage claim needs a route, so another claim cannot be turned into one.
+        document.querySelector('#editClaimType option[value="MILEAGE"]').disabled = type !== 'MILEAGE';
         if (type) document.getElementById('editClaimType').value = type;
         document.getElementById('editClaimAmount').value = amount || '';
         document.getElementById('editClaimDate').value = date || '';

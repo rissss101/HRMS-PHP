@@ -101,20 +101,60 @@ class LeaveBalanceService
     /**
      * Refuses AL or MC that needs more days than are left. Emergency leave is split instead (EmergencyLeaveSplit);
      * unpaid and Hajj leave are not checked here. The request itself must not be counted yet.
+     *
+     * @param  int|null  $exceptPending  B88: when given, days of requests still awaiting approval are taken off too, except those
+     *                                   of this request (0 for a new one). Null for an approval, which looks at approved leave only.
      */
-    public function requireSufficient(int $userId, string $type, int $year, float $days): void
+    public function requireSufficient(int $userId, string $type, int $year, float $days, ?int $exceptPending = null): void
     {
         $type = $this->normalize($type);
         if ($type !== 'AL' && $type !== 'MC') {
             return;
         }
         $b = $this->lock($userId, $type, $year);
+        $pending = $exceptPending === null ? 0.0 : $this->awaitingApproval($userId, $type, $year, $exceptPending);
+        $free = round($b->remaining() - $pending, 1);
 
-        if ($days > $b->remaining() + 0.0001) {
+        if ($days > $free + 0.0001) {
             throw new InsufficientBalanceException('Insufficient '.self::LABELS[$type]." balance for $year: this request needs ".Balance::days($days)
-                .' day(s) but only '.Balance::days(max(0, $b->remaining())).' day(s) remain ('.Balance::days($b->allocated).' allocated, '
-                .Balance::days($b->used).' used).');
+                .' day(s) but only '.Balance::days(max(0, $free)).' day(s) remain ('.Balance::days($b->allocated).' allocated, '
+                .Balance::days($b->used).' used'.($pending > 0 ? ', '.Balance::days($pending).' awaiting approval' : '').').');
         }
+    }
+
+    /** Days of undecided requests of the year (B88). A pending request whose dates have passed can only expire, so it holds nothing. */
+    private function awaitingApproval(int $userId, string $type, int $year, int $exceptLeaveId): float
+    {
+        $aliases = $type === 'MC' ? "'MC','MEDICAL'" : "'AL'";
+
+        return round((float) DB::scalar("SELECT COALESCE(SUM(COALESCE(total_days, DATEDIFF(end_date, start_date) + 1)), 0) FROM leave_requests
+            WHERE user_id = ? AND leave_type IN ($aliases) AND start_date >= ? AND start_date <= ? AND id <> ?
+              AND (status IN ('PENDING_VERIFICATION','INCOMPLETE') OR (status = 'PENDING' AND end_date >= CURRENT_DATE)) LOCK IN SHARE MODE",
+            [$userId, "$year-01-01", "$year-12-31", $exceptLeaveId]), 1);
+    }
+
+    /**
+     * B89: called after an administrator's amendment is stored. Refuses annual or medical leave that no longer fits the
+     * balance; with $allowOver the amendment stands.
+     *
+     * @return float days over the balance, 0 when it fits
+     */
+    public function requireAmendmentFits(int $userId, string $type, int $year, bool $allowOver): float
+    {
+        $type = $this->normalize($type);
+        if ($type !== 'AL' && $type !== 'MC') {
+            return 0.0;
+        }
+        $b = $this->lock($userId, $type, $year);
+        $over = round(max(0.0, -$b->remaining()), 1);
+
+        if ($over > 0 && ! $allowOver) {
+            throw new InsufficientBalanceException('Leave not amended: it would be '.Balance::days($over).' day(s) over the '.self::LABELS[$type]
+                ." balance for $year (".Balance::days($b->allocated).' allocated, '.Balance::days($b->used)
+                .' used with this change). Tick "Allow over balance" in the amendment form to save it anyway.');
+        }
+
+        return $over;
     }
 
     /** After a cancel or decision. EL and UL can be two halves of one split, so both are refreshed. */

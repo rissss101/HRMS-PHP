@@ -66,7 +66,7 @@ class CashAdvanceService
         }
     }
 
-    /** No receipt more than 2 days after the date of use: warnings a week apart, then INCOMPLETE. */
+    /** No receipt more than 2 days after the date of use: warnings a week apart, then INCOMPLETE. Approved advances only (B77). */
     private function escalateMissingReceipts(): void
     {
         $rows = DB::select(
@@ -74,7 +74,7 @@ class CashAdvanceService
             .'u.full_name, u.email FROM claims c JOIN users u ON c.user_id = u.id '
             ."WHERE c.claim_type IN ('ADVANCE', 'CASH_ADV') AND (c.receipt_url IS NULL OR TRIM(c.receipt_url) = '') "
             .'AND '.self::DATE.' IS NOT NULL AND CURRENT_DATE > DATE_ADD('.self::DATE.', INTERVAL 2 DAY) '
-            ."AND c.status NOT IN ('INCOMPLETE', 'COMPLETED', 'REJECTED', 'EXPIRED', 'PENDING_VERIFICATION')"
+            ."AND c.status = 'APPROVED'"
         );
 
         foreach ($rows as $row) {
@@ -99,7 +99,7 @@ class CashAdvanceService
             $changed = DB::update(
                 "UPDATE claims SET status = 'INCOMPLETE', performance_penalty = 1, last_escalation_date = CURRENT_DATE, "
                 ."remarks = IF(remarks IS NULL OR TRIM(remarks) = '', ?, CONCAT(remarks, ' [', ?, ']')) "
-                ."WHERE id = ? AND status <> 'INCOMPLETE'",
+                ."WHERE id = ? AND status = 'APPROVED'",
                 [$note, $note, $row->id]
             );
 
@@ -127,7 +127,7 @@ class CashAdvanceService
 
         $next = $level + 1;
         $changed = DB::update(
-            'UPDATE claims SET escalation_level = ?, last_escalation_date = CURRENT_DATE WHERE id = ? AND escalation_level = ?',
+            "UPDATE claims SET escalation_level = ?, last_escalation_date = CURRENT_DATE WHERE id = ? AND escalation_level = ? AND status = 'APPROVED'",
             [$next, $row->id, $level]
         );
 

@@ -175,6 +175,25 @@ class LeaveModuleTest extends LocalDatabaseTestCase
         $this->apply($user, 'AL', $this->day(7), $this->day(8))->assertSessionHas('message');
     }
 
+    /** B88: days that still await approval are taken off the balance too. */
+    public function test_pending_requests_reserve_their_days(): void
+    {
+        $user = $this->staff();
+        $year = $this->monday->year;
+        DB::table('leave_balances')->insert(['user_id' => $user->id, 'leave_type' => 'AL', 'year' => $year, 'total_allocated' => 5, 'total_used' => 0]);
+
+        $this->apply($user, 'AL')->assertSessionHas('message'); // 4 days
+        $this->apply($user, 'AL', $this->day(7), $this->day(8))->assertSessionHas('error',
+            "Insufficient Annual Leave balance for $year: this request needs 2 day(s) but only 1 day(s) remain (5 allocated, 0 used, 4 awaiting approval).");
+
+        // The request being edited does not count against itself; a rejected one holds nothing
+        $id = (string) $this->leave($user)->id;
+        $this->actingAs($user)->post('/leave/update', ['leaveId' => $id, 'leaveType' => 'AL', 'startDate' => $this->day(0), 'endDate' => $this->day(7), 'remarks' => 'x'])
+            ->assertSessionHas('message');
+        DB::table('leave_requests')->where('id', $id)->update(['status' => 'REJECTED']);
+        $this->apply($user, 'AL', $this->day(7), $this->day(8))->assertSessionHas('message');
+    }
+
     public function test_requests_with_no_upper_management_go_to_the_hr_admins(): void
     {
         $user = $this->staff(['department_id' => null]);

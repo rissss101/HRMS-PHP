@@ -298,6 +298,7 @@
                 @csrf
                 <input type="hidden" id="formStaffId" name="staffId" value="" />
                 <input type="hidden" id="formClaimIds" name="claimIds" value="" />
+                <input type="hidden" id="formShownTotal" name="shownTotal" value="" />
 
                 <div class="bg-gray-50 rounded-2xl p-4 border border-gray-200 space-y-3">
                     <div class="flex items-center justify-between pb-3 border-b border-gray-200 text-xs">
@@ -609,6 +610,7 @@
 
         document.getElementById('formStaffId').value = currentStaff.id;
         document.getElementById('formClaimIds').value = Array.from(selectedClaimIds).join(',');
+        document.getElementById('formShownTotal').value = sum.toFixed(2);
 
         const modalList = document.getElementById('modalClaimsList');
         modalList.innerHTML = '';

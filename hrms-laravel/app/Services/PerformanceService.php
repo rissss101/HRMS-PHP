@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\SuperAdmin;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
@@ -106,8 +108,26 @@ class PerformanceService
             'subdivision' => $subdivision, 'labels' => $labels, 'startMonth' => $startMonth];
     }
 
-    /** The JSON payload of /api/admin/performance. @param list<int> $selected empty means everyone */
-    public function aggregate(array $period, string $category, array $selected): array
+    /**
+     * Changed on request (2026-12-21, P10): HR Admin, Superadmin, CEO and HOD. A HOD sees only the staff who report to them,
+     * as on the Team page and in the AI review. False = no access, null = everyone, a number = that manager's direct reports.
+     */
+    public function scopeFor(?SuperAdmin $admin, ?User $user): int|null|false
+    {
+        if ($admin?->isHrAdmin() || $admin?->isSuperadmin() || $user?->isSuperadmin() || $user?->isCeo()) {
+            return null;
+        }
+
+        return $user?->isHod() ? (int) $user->id : false;
+    }
+
+    /**
+     * The JSON payload of /api/admin/performance.
+     *
+     * @param  list<int>  $selected  empty means everyone in scope
+     * @param  int|null  $managerId  only this manager's direct reports; null means everyone
+     */
+    public function aggregate(array $period, string $category, array $selected, ?int $managerId = null): array
     {
         [$label, $unit] = self::CATEGORIES[$category];
         $roster = array_map(fn ($r) => [
@@ -117,7 +137,8 @@ class PerformanceService
             'department' => $r->department_name,
         ], DB::select("SELECT u.id, u.full_name, COALESCE(u.department_id, 0) AS department_id, COALESCE(d.name, '-') AS department_name
             FROM users u LEFT JOIN departments d ON d.id = u.department_id
-            WHERE u.account_status IN ('ENABLED', 'ACTIVE') ORDER BY u.full_name ASC"));
+            WHERE u.account_status IN ('ENABLED', 'ACTIVE') ".($managerId !== null ? 'AND u.manager_id = ? ' : '').'ORDER BY u.full_name ASC',
+            $managerId !== null ? [$managerId] : []));
 
         $targets = array_values(array_filter($roster, fn ($e) => $selected === [] || in_array($e['id'], $selected, true)));
         $summaries = $this->summaries($period['start'], $period['end']);
@@ -259,8 +280,8 @@ class PerformanceService
             'CLAIMS' => ['claims', $bought, 'SUM(amount)', self::APPROVED_CLAIM],
             'CASH_ADVANCES' => ['claims', $proposed, 'COUNT(*)', "claim_type = 'ADVANCE' AND ".self::APPROVED_CLAIM],
             'INCOMPLETE_ADVANCES' => ['claims', $proposed, 'COUNT(*)', "claim_type = 'ADVANCE' AND (escalation_level >= 3 OR status = 'INCOMPLETE' OR performance_penalty = 1)"],
-            // The Java chart leaves AWAITING_PAYOUT out here, unlike its summary table
-            'MEDICAL_CLAIMS' => ['claims', $bought, 'SUM(amount)', "claim_type IN ('MEDICAL', 'MC_EXPENSE') AND status IN ('PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'APPROVED', 'COMPLETED')"],
+            // B7: AWAITING_PAYOUT counts here too, as in the summary table and the RM 300 limit
+            'MEDICAL_CLAIMS' => ['claims', $bought, 'SUM(amount)', "claim_type IN ('MEDICAL', 'MC_EXPENSE') AND status IN ('PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'APPROVED', 'AWAITING_PAYOUT', 'COMPLETED')"],
             'ACCOMMODATION_MILEAGE' => ['claims', $bought, 'SUM(amount)', "claim_type IN ('ACCOMMODATION', 'MILEAGE') AND ".self::APPROVED_CLAIM],
             'ACTIVITIES' => ['activity_reports', 'activity_date', 'COUNT(*)', $approvedWork],
         };

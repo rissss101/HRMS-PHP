@@ -252,36 +252,42 @@ class ApprovalService
 
     // ── Claim ──────────────────────────────────────────────────────────────────
 
+    /** B43: the row is locked while it is decided, and only a claim that is waiting for a decision can be decided. */
     public function updateClaim(int $claimId, bool $approve): bool
     {
         if ($claimId <= 0) {
             return false;
         }
 
-        $row = DB::selectOne('SELECT user_id, claim_type, amount, status FROM claims WHERE id = ?', [$claimId]);
-        if ($row === null || $row->status === null) {
-            return false;
-        }
-
-        $advance = in_array(strtoupper((string) $row->claim_type), ['ADVANCE', 'CASH_ADV'], true);
-        $stageOne = $approve && $advance && in_array(strtoupper((string) $row->status), ['PENDING_SV', 'PENDING'], true);
-        $next = $approve ? ($stageOne ? 'APPROVED' : 'AWAITING_PAYOUT') : 'REJECTED';
+        $row = null;
+        $stageOne = false;
 
         try {
-            $affected = $stageOne
-                ? DB::update("UPDATE claims SET status = ?, stage1_approved_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('PENDING', 'PENDING_SV')", [$next, $claimId])
-                : DB::update("UPDATE claims SET status = ? WHERE id = ? AND status IN ('PENDING', 'PENDING_SV', 'APPROVED', 'INCOMPLETE', 'PENDING_VERIFICATION')", [$next, $claimId]);
+            $done = DB::transaction(function () use ($claimId, $approve, &$row, &$stageOne) {
+                $row = DB::selectOne('SELECT user_id, claim_type, amount, status FROM claims WHERE id = ? FOR UPDATE', [$claimId]);
+                $status = strtoupper((string) $row?->status);
+                if (! in_array($status, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'], true)) {
+                    return false;
+                }
+
+                $advance = in_array(strtoupper((string) $row->claim_type), ['ADVANCE', 'CASH_ADV'], true);
+                $stageOne = $approve && $advance && $status !== 'PENDING_VERIFICATION';
+
+                return ($stageOne
+                    ? DB::update("UPDATE claims SET status = 'APPROVED', stage1_approved_at = CURRENT_TIMESTAMP WHERE id = ?", [$claimId])
+                    : DB::update('UPDATE claims SET status = ? WHERE id = ?', [$approve ? 'AWAITING_PAYOUT' : 'REJECTED', $claimId])) > 0;
+            });
         } catch (Throwable $e) {
             report($e);
 
             return false;
         }
 
-        if ($affected > 0 && (int) $row->user_id > 0) {
+        if ($done && (int) $row->user_id > 0) {
             $this->notifier->claim((int) $row->user_id, $row->claim_type, $row->amount, $approve, $stageOne);
         }
 
-        return $affected > 0;
+        return $done;
     }
 
     // ── Activity ───────────────────────────────────────────────────────────────

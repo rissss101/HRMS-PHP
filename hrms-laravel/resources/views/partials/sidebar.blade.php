@@ -88,6 +88,12 @@
                             <span class="material-symbols-outlined nav-icon">group</span>
                             Team
                         </a>
+                        <a href="{{ route('admin.performance') }}"
+                           class="{{ $baseClass }} {{ $ends('/admin/performance') ? $activeClass : $inactiveClass }}"
+                           id="nav-performance">
+                            <span class="material-symbols-outlined nav-icon">monitoring</span>
+                            Performance Summary
+                        </a>
                         @if ($role === 'Super Admin' || $admin)
                             <a href="{{ url('/superadmin/history') }}"
                                class="{{ $baseClass }} {{ str_contains($uri, 'superadmin/history') || str_contains($uri, 'superadmin_history') ? $activeClass : $inactiveClass }}"

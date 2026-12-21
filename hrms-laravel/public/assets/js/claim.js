@@ -652,12 +652,12 @@ function initTollRows() {
         row.innerHTML = `
             <div class="relative flex-1">
                 <span class="material-symbols-outlined absolute left-sm top-1/2 -translate-y-1/2 text-secondary text-[18px]">toll</span>
-                <input type="text" name="tollName" placeholder="Toll Plaza Name (e.g. Damansara Toll)"
+                <input type="text" name="tollName[]" placeholder="Toll Plaza Name (e.g. Damansara Toll)"
                        class="glosev-input pl-[38px] py-[8px] w-full text-body-md text-on-surface" />
             </div>
             <div class="relative w-40 shrink-0">
                 <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px] font-semibold">RM</span>
-                <input type="number" min="0" step="0.10" placeholder="0.00" name="tollAmount"
+                <input type="number" min="0" step="0.10" placeholder="0.00" name="tollAmount[]"
                        class="toll-amount toll-amount-input glosev-input pl-9 pr-sm py-[8px] w-full text-body-md text-on-surface"
                        oninput="calculateGrandTotal()" />
             </div>
@@ -762,19 +762,19 @@ function buildPurchaseItemRow() {
     row.className = 'purchase-item grid grid-cols-12 gap-sm items-center bg-surface p-sm rounded-lg border border-outline-variant';
     row.innerHTML = `
         <div class="col-span-3">
-            <select name="itemCategory" class="glosev-input py-[8px] purchase-category-select" onchange="handleCategoryChange(this)">
+            <select name="itemCategory[]" class="glosev-input py-[8px] purchase-category-select" onchange="handleCategoryChange(this)">
                 ${buildPurchaseCategoryOptions()}
             </select>
         </div>
         <div class="col-span-5 flex flex-col gap-xs">
-            <input type="text" name="itemDescription" placeholder="Description"
+            <input type="text" name="itemDescription[]" placeholder="Description"
                    class="glosev-input py-[8px] purchase-desc-input" required />
             <input type="text" placeholder="Please specify..."
                    class="glosev-input py-[8px] purchase-others-input hidden" />
         </div>
         <div class="col-span-3 relative">
             <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px] font-semibold">RM</span>
-            <input type="number" name="itemAmount" min="0" step="0.01" value="0.00"
+            <input type="number" name="itemAmount[]" min="0" step="0.01" value="0.00"
                    class="glosev-input pl-9 py-[8px] purchase-amount-input w-full"
                    oninput="updatePurchaseTotal()" required />
         </div>

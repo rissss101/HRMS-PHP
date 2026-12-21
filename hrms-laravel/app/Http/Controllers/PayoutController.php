@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PayoutTotalChangedException;
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Models\Claim;
 use App\Models\User;
@@ -174,6 +175,10 @@ class PayoutController extends Controller
         if (! in_array($extension, self::EXTENSIONS, true)) {
             return $this->fail($ajax, 400, 'Only PDF, PNG, JPG, or WEBP receipts are permitted.');
         }
+        $shownTotal = ClaimService::money($this->param($request, 'shownTotal')); // B51
+        if ($shownTotal === null) {
+            return $this->fail($ajax, 400, 'The payout total is missing. Please reload the page and try again.');
+        }
 
         $stored = 'payout_'.$staffId.'_'.(int) (microtime(true) * 1000).'_'.substr(Str::uuid()->toString(), 0, 8).$extension;
         if (! app(FileVault::class)->store($file, 'Payout', $stored)) {
@@ -181,7 +186,11 @@ class PayoutController extends Controller
         }
 
         try {
-            $transaction = $this->payouts->process($staffId, $claimIds, 'Payout/'.$stored, $this->processedBy());
+            $transaction = $this->payouts->process($staffId, $claimIds, 'Payout/'.$stored, $this->processedBy(), $shownTotal);
+        } catch (PayoutTotalChangedException $e) {
+            Storage::disk('uploads')->delete('Payout/'.$stored);
+
+            return $this->fail($ajax, 409, 'Payout was not processed. '.$e->getMessage());
         } catch (Throwable $e) {
             report($e);
             Storage::disk('uploads')->delete('Payout/'.$stored); // the payout was rolled back, so the slip goes too

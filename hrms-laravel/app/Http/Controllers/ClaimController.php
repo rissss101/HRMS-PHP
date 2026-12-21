@@ -13,6 +13,7 @@ use App\Services\PdfExport;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 use Throwable;
 
@@ -30,6 +31,8 @@ class ClaimController extends Controller
     ];
 
     private const DB_ERROR = 'A database error occurred. Please try again.';
+
+    private const RECEIPT_REQUIRED = 'A receipt is required for this type of claim. Please attach a PDF, PNG, or JPG file.';
 
     public function __construct(private ClaimService $claims) {}
 
@@ -204,8 +207,7 @@ class ClaimController extends Controller
                 return $this->error(self::DB_ERROR);
             }
             // S7: the total is the sum of the items, as the form calculates it.
-            $expected = array_reduce($items, fn ($sum, $item) => bcadd($sum, $item['amount'], 2), '0.00');
-            $amount = $this->claims->verified($amount, $expected);
+            $amount = $this->claims->verified($amount, $this->claims->itemsTotal($items));
         } elseif ($type === 'MILEAGE') {
             $tolls = $this->tolls($request);
             // S7: the amount is 0.65 per km plus the tolls, as the form calculates it.
@@ -218,6 +220,10 @@ class ClaimController extends Controller
         }
 
         $file = $type === 'ADVANCE' ? null : $this->upload($request, 'receipt');
+        $needsReceipt = $this->claims->needsReceipt($type);
+        if ($user !== null && $needsReceipt && ($file === null || ! $this->isImageOrPdf($file))) { // B38
+            return $this->error(self::RECEIPT_REQUIRED);
+        }
 
         $data = [
             'user_id' => $userId,
@@ -234,21 +240,32 @@ class ClaimController extends Controller
             'trip_breakdown' => $breakdown,
         ];
 
-        $claimId = $user === null ? null : ($type === 'PURCHASE'
-            ? $this->claims->submitPurchase($data, $items)
-            : $this->claims->submit($data, $tolls));
+        try {
+            $claimId = $user === null ? null : DB::transaction(function () use ($type, $data, $items, $tolls, $file, $userId, $needsReceipt) {
+                $claimId = $type === 'PURCHASE' ? $this->claims->submitPurchase($data, $items) : $this->claims->submit($data, $tolls);
+
+                if ($claimId !== null && $file !== null) {
+                    try {
+                        $url = $this->claims->storeReceipt($file, "receipt_{$userId}_{$claimId}_".$this->random());
+                        $this->claims->updateReceiptUrl($claimId, $url);
+                    } catch (Throwable $e) {
+                        if ($needsReceipt) {
+                            throw $e; // B38: no claim without the receipt it needs
+                        }
+                        report($e); // an optional receipt: the claim stays saved without its file, as in Java
+                    }
+                }
+
+                return $claimId;
+            });
+        } catch (Throwable $e) {
+            report($e);
+
+            return $this->error('Claim was not submitted because its receipt could not be saved. Please try again.');
+        }
 
         if ($claimId === null) {
             return $this->error(self::DB_ERROR);
-        }
-
-        if ($file !== null) {
-            try {
-                $url = $this->claims->storeReceipt($file, "receipt_{$userId}_{$claimId}_".$this->random());
-                $this->claims->updateReceiptUrl($claimId, $url);
-            } catch (Throwable $e) {
-                report($e); // the claim stays saved without its file, as in Java
-            }
         }
 
         $notifier->submitted($user, $type, $amount);
@@ -273,6 +290,9 @@ class ClaimController extends Controller
         if ($existing !== null && $existing->isAwaitingProposedDate()) {
             return $this->error('Receipt can only be uploaded on or after the Proposed Use Date ('.$existing->effectiveProposedDate()->format('Y-m-d').').');
         }
+        if ($existing !== null && $existing->isBeforeApproval()) { // B8
+            return $this->error('Receipt can only be uploaded after the cash advance has been approved.');
+        }
 
         $file = $this->upload($request, 'receiptFile', 'receipt');
         if ($file === null) {
@@ -294,7 +314,7 @@ class ClaimController extends Controller
 
         return $this->claims->uploadReceipt($claimId, $userId, $url)
             ? $this->success('Receipt uploaded and claim marked as Completed. Awaiting final acknowledgement.')
-            : $this->error('Failed to upload receipt. Please ensure the claim is in INCOMPLETE status.');
+            : $this->error('Failed to upload receipt. Please ensure the claim is in APPROVED or INCOMPLETE status.');
     }
 
     public function update(Request $request): RedirectResponse
@@ -327,10 +347,43 @@ class ClaimController extends Controller
             return $this->error('Please fill in all required fields to edit the claim.');
         }
 
-        $type = strtoupper(trim($typeRaw));
-        $type = ['CASH_ADV' => 'ADVANCE', 'MC_EXPENSE' => 'MEDICAL'][$type] ?? $type;
+        $type = self::TYPES[strtoupper(trim($typeRaw))] ?? null;
+        if ($type === null) {
+            return $this->error('Invalid claim type: '.$typeRaw);
+        }
+        $oldType = self::TYPES[strtoupper((string) $existing->claim_type)] ?? (string) $existing->claim_type;
 
-        if ($type === 'ACCOMMODATION' && ($amountText === null || trim($amountText) === '')) {
+        // B37: the lines are edited with the claim, and a claim with lines always totals what its lines add up to.
+        $linesSent = $this->param($request, 'linesEdited') === '1';
+        $items = [];
+        $tolls = [];
+
+        if ($type === 'MILEAGE') {
+            if ($oldType !== 'MILEAGE') {
+                return $this->error('A claim cannot be changed into a Mileage claim because it has no route. Please submit a new Mileage claim.');
+            }
+            $tolls = $linesSent ? $this->tolls($request) : $existing->tolls->map(fn ($t) => [
+                'name' => (string) $t->toll_name, 'amount' => ClaimService::money((string) $t->amount) ?? '0.00'])->all();
+            $amount = $this->claims->mileageTotals(strtoupper((string) $existing->trip_type), (string) $existing->total_distance,
+                $existing->trip_breakdown, array_column($tolls, 'amount'))['amount'];
+        } elseif ($type === 'PURCHASE') {
+            $items = $linesSent ? $this->purchaseItems($request) : $existing->items->map(fn ($i) => [
+                'category' => (string) $i->item_category, 'description' => (string) $i->item_description,
+                'amount' => ClaimService::money((string) $i->item_amount) ?? '0.00'])->all();
+            if ($items === null) {
+                return $this->error('Invalid amount value.');
+            }
+            if ($items === []) {
+                return $this->error('Please add at least one item to the Purchase claim.');
+            }
+            $amount = $this->claims->itemsTotal($items);
+        }
+
+        if ($type === 'MILEAGE' || $type === 'PURCHASE') {
+            if (! ClaimService::positive($amount)) {
+                return $this->error('Claim amount must be greater than zero.');
+            }
+        } elseif ($type === 'ACCOMMODATION' && ($amountText === null || trim($amountText) === '')) {
             $amount = '0.00';
         } else {
             if ($amountText === null || trim($amountText) === '') {
@@ -349,7 +402,22 @@ class ClaimController extends Controller
         }
 
         $purchaseDate = null;
-        if ($purchaseText !== null && trim($purchaseText) !== '') {
+        $dateGiven = $purchaseText !== null && trim($purchaseText) !== '';
+        if (! $dateGiven && $type !== $oldType && in_array('ADVANCE', [$type, $oldType], true)) {
+            return $this->error($type === 'ADVANCE' ? 'Proposed Date of Use is required for Cash Advance requests.' : 'Claim date is required.');
+        }
+        if ($dateGiven && $type === 'ADVANCE') {
+            // The date of an advance is its future date of use; the date already stored may stay.
+            $claimDate = $this->date($purchaseText);
+            if ($claimDate === null) {
+                return $this->error('Invalid Proposed Date of Use format.');
+            }
+            $purchaseDate = $claimDate->format('Y-m-d');
+            if ($claimDate <= today()->toImmutable()
+                && ($oldType !== 'ADVANCE' || $purchaseDate !== $existing->effectiveProposedDate()?->format('Y-m-d'))) {
+                return $this->error('Proposed Date of Use must be in the future.');
+            }
+        } elseif ($dateGiven) {
             $claimDate = $this->date($purchaseText);
             if ($claimDate === null) {
                 return $this->error('Invalid claim date format.');
@@ -371,9 +439,9 @@ class ClaimController extends Controller
             return $this->error('Location is required for Accommodation claims.');
         }
 
-        // An optional replacement receipt: a file of the wrong type is ignored, as in Java.
+        // A replacement receipt: a file of the wrong type is ignored, as in Java. An advance takes its receipt after use (B8).
         $receiptUrl = null;
-        $file = $this->upload($request, 'receipt');
+        $file = $type === 'ADVANCE' ? null : $this->upload($request, 'receipt');
 
         if ($file !== null && $this->isImageOrPdf($file)) {
             try {
@@ -383,7 +451,28 @@ class ClaimController extends Controller
             }
         }
 
-        return $this->claims->updatePending($claimId, $userId, $type, $amount, $purchaseDate, trim($remarks), $receiptUrl, $location)
+        if ($receiptUrl === null && ! $existing->hasReceipt() && $this->claims->needsReceipt($type)) { // B38
+            return $this->error(self::RECEIPT_REQUIRED);
+        }
+
+        $values = ['claim_type' => $type, 'amount' => $amount, 'remarks' => trim($remarks)];
+        if ($purchaseDate !== null) {
+            $values['purchase_date'] = $purchaseDate;
+            $values['proposed_date'] = $type === 'ADVANCE' ? $purchaseDate : null;
+        }
+        if ($location !== null) {
+            $values['location'] = trim($location);
+        }
+        if ($type === 'ADVANCE') {
+            $values['receipt_url'] = null;
+        } elseif ($receiptUrl !== null) {
+            $values['receipt_url'] = $receiptUrl;
+        }
+        if ($oldType === 'MILEAGE' && $type !== 'MILEAGE') {
+            $values += ['origin' => null, 'destination' => null, 'total_distance' => null, 'trip_type' => 'ONE_WAY', 'trip_breakdown' => null];
+        }
+
+        return $this->claims->updatePending($claimId, $userId, $values, $items, $tolls)
             ? $this->success("Claim #$claimId successfully updated.")
             : $this->error('Failed to update claim. It may no longer be in PENDING status.');
     }

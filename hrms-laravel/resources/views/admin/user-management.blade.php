@@ -55,7 +55,7 @@
                 ['Total Users', 'group', 'bg-blue-50 text-blue-700', 'text-gray-900', $totalEmp, 'Registered staff'],
                 ['Active', 'check_circle', 'bg-emerald-50 text-emerald-700', 'text-emerald-600', $activeCount, 'Enabled accounts'],
                 ['Disabled / Inactive', 'block', 'bg-red-50 text-red-700', 'text-red-600', $inactiveCount, 'Access revoked'],
-                ['Pending Activations', 'pending', 'bg-amber-50 text-amber-700', 'text-amber-600', $pendingCount, 'Awaiting sign-off'],
+                ['Pending Activations', 'pending', 'bg-amber-50 text-amber-700', 'text-amber-600', $pendingCount, 'Registrations awaiting approval'],
             ] as [$label, $icon, $iconCss, $numCss, $value, $note])
             <div class="stat-card bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
                 <div class="flex items-center justify-between mb-2">
@@ -109,7 +109,12 @@
                             <td class="px-5 py-3.5 text-xs text-gray-600">{{ $emp->dept_name }}</td>
 
                             <td class="px-5 py-3.5 text-xs">
-                                @if ($role === 'Superadmin')
+                                @if ($emp->registration !== null)
+                                    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                                        {{ str_replace('_', ' ', $emp->registration) }}
+                                    </span>
+                                @elseif ($role === 'Superadmin')
                                     <div class="inline-flex items-center gap-2">
                                         @if ($emp->account_status === 'ENABLED')
                                             <form method="POST" action="{{ route('admin.users.toggle') }}" style="display:inline; margin:0">
@@ -150,7 +155,9 @@
                             <td class="px-5 py-3.5 text-right whitespace-nowrap text-xs">
                                 @if ($role === 'Superadmin')
                                     <div class="inline-flex items-center gap-1">
-                                        @if ($emp->account_status !== 'DISABLED')
+                                        @if ($emp->registration !== null)
+                                        @include('admin._approve-registration')
+                                        @elseif ($emp->account_status !== 'DISABLED')
                                         <form method="POST" action="{{ route('admin.users.toggle') }}" style="display:inline; margin:0">
                                             @csrf
                                             <input type="hidden" name="userId" value="{{ $emp->id }}" />

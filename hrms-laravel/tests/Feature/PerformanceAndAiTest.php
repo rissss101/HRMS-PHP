@@ -16,15 +16,48 @@ class PerformanceAndAiTest extends LocalDatabaseTestCase
         Http::preventStrayRequests();
     }
 
-    public function test_the_summary_page_and_data_follow_the_java_access_rule(): void
+    /** P10: HR Admin, Superadmin, CEO, and an HOD for the own team. */
+    public function test_the_summary_page_and_data_are_for_admins_the_ceo_and_hods(): void
     {
         $this->get('/admin/performance')->assertRedirect(route('admin.login', ['error' => 'Session required. Please log in as HR Admin.']));
         $this->getJson('/api/admin/performance')->assertForbidden();
         $this->actingAs($this->staff(['role_id' => 1, 'department_id' => 4]), 'web')->getJson('/api/admin/performance')->assertForbidden();
-        $this->actingAs($this->staff(['role_id' => 1, 'department_id' => 1]), 'web')->get('/admin/performance')->assertOk();
-        $this->actingAs($this->staff(['role_id' => 4, 'department_id' => 4]), 'web')->get('/admin/performance')->assertOk();
+        foreach ([['role_id' => 1, 'department_id' => 1], ['role_id' => 3, 'department_id' => 1]] as $refused) {
+            $this->actingAs($this->staff($refused), 'web')->get('/admin/performance')->assertRedirectContains('/dashboard?error=Access%20denied');
+        }
+        foreach ([4, 6] as $ceo) {
+            $this->actingAs($this->staff(['role_id' => $ceo, 'department_id' => 4]), 'web')->get('/admin/performance')->assertOk()->assertSee('Generate Graph');
+        }
         $this->app['auth']->forgetGuards();
         $this->actingAs($this->admin('HR Admin'), 'admin')->get('/admin/performance')->assertOk()->assertSee('Generate Graph');
+    }
+
+    public function test_an_hod_sees_the_figures_of_the_own_team_only(): void
+    {
+        $hod = $this->staff(['role_id' => 2]);
+        $mine = $this->staff(['manager_id' => $hod->id, 'full_name' => 'Zz Own Report']);
+        $stranger = $this->staff(['full_name' => 'Zz Other Team']);
+        foreach ([[$mine, 10], [$stranger, 500]] as [$who, $amount]) {
+            DB::table('claims')->insert(['user_id' => $who->id, 'claim_type' => 'MEAL', 'amount' => $amount, 'status' => 'APPROVED', 'purchase_date' => '2031-02-10']);
+        }
+
+        $this->actingAs($hod, 'web')->get('/admin/performance')->assertOk()->assertSee('id="nav-performance"', false);
+        $this->assertEquals(10, $this->getJson('/api/admin/performance?dateTarget=2031-Q1')->assertOk()->json('totals.claimAmount'));
+        $this->assertEquals(0, $this->getJson("/api/admin/performance?dateTarget=2031-Q1&employeeIds={$stranger->id}")->assertOk()->json('totals.claimAmount'));
+        $names = array_column($this->getJson('/api/staffByDept?departmentId=ALL')->assertOk()->json(), 'name');
+        $this->assertContains('Zz Own Report', $names);
+        $this->assertNotContains('Zz Other Team', $names);
+    }
+
+    /** B86: the id of an admin login is never taken for a staff id. */
+    public function test_an_admin_without_a_staff_account_must_choose_an_employee(): void
+    {
+        Http::fake();
+        foreach (['', '?mode=self'] as $query) {
+            $this->actingAs($this->admin('Superadmin'), 'admin')->getJson('/api/ai-analytics'.$query)->assertStatus(400)
+                ->assertJsonPath('error', 'Self-analysis needs a staff account. Please select an employee instead.');
+        }
+        Http::assertNothingSent();
     }
 
     public function test_figures_are_totalled_per_period(): void

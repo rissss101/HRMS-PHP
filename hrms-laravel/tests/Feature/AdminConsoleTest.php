@@ -114,10 +114,15 @@ class AdminConsoleTest extends LocalDatabaseTestCase
             ->assertRedirect(route('admin.dashboard', ['error' => 'Missing userId or status parameter.']));
     }
 
-    public function test_user_management_page_opens_for_any_signed_in_staff_read_only(): void
+    /** P5: staff are refused, whatever their role or department; HR Admin reads, Superadmin changes. */
+    public function test_user_management_page_is_for_admins_only(): void
     {
-        $html = $this->as($this->staff(['full_name' => "Quote O'Test"]), 'web')->get(route('admin.users.index'))->assertOk()->getContent();
+        foreach ([1, 2, 3, 4, 6] as $role) {
+            $this->as($this->staff(['full_name' => "Quote O'Test", 'role_id' => $role]), 'web')->get(route('admin.users.index'))
+                ->assertRedirect(route('dashboard', ['error' => 'Access denied. This page is for administrators only.']));
+        }
 
+        $html = $this->as($this->admin('HR Admin'), 'admin')->get(route('admin.users.index'))->assertOk()->getContent();
         $this->assertStringContainsString('Read-Only View', $html);
         $this->assertStringNotContainsString('Click to Enable', $html);
         $this->assertStringContainsString('Quote O&#039;Test', $html);
@@ -134,12 +139,16 @@ class AdminConsoleTest extends LocalDatabaseTestCase
         $dept = (int) DB::table('departments')->value('id');
         $u = $this->staff(['department_id' => $dept, 'account_status' => 'ENABLED', 'full_name' => 'Zed Dept Person']);
 
-        $json = $this->as($u, 'web')->getJson(route('api.staffByDept', ['departmentId' => (string) $dept]))->assertOk();
+        // P10: the same people as the performance page
+        $this->as($u, 'web')->getJson(route('api.staffByDept', ['departmentId' => (string) $dept]))->assertForbidden();
+
+        $hr = $this->admin('HR Admin');
+        $json = $this->as($hr, 'admin')->getJson(route('api.staffByDept', ['departmentId' => (string) $dept]))->assertOk();
         $row = collect($json->json())->firstWhere('id', $u->id);
         $this->assertSame(['id', 'name', 'departmentId', 'department'], array_keys($row));
         $this->assertSame($dept, $row['departmentId']);
 
-        $this->as($u, 'web')->getJson(route('api.staffByDept', ['action' => 'departments']))->assertOk()->assertJsonStructure([['id', 'name']]);
-        $this->as($u, 'web')->getJson(route('api.staffByDept', ['departmentId' => 'ALL']))->assertOk();
+        $this->as($hr, 'admin')->getJson(route('api.staffByDept', ['action' => 'departments']))->assertOk()->assertJsonStructure([['id', 'name']]);
+        $this->as($hr, 'admin')->getJson(route('api.staffByDept', ['departmentId' => 'ALL']))->assertOk();
     }
 }

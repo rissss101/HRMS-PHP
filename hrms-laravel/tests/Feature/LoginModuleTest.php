@@ -132,11 +132,15 @@ class LoginModuleTest extends LocalDatabaseTestCase
             'email' => $email, 'password' => self::PASSWORD, 'confirmPassword' => self::PASSWORD,
             'fullName' => 'New Person', 'roleId' => '1', 'departmentId' => '4', 'employmentType' => 'Permanent',
             'phone' => '0100000000', 'address' => 'Test address',
-        ])->assertSessionHas('message', 'Please enter the activation code sent to your email.');
+        ])->assertSessionHas('message', 'Registration submitted. After the Super Admin approves it, an activation code will be sent to your email.');
 
         $user = User::where('email', $email)->firstOrFail();
         $this->assertSame('DISABLED', $user->account_status);
         $this->assertSame(10001, (int) $user->manager_id); // the Technical department's supervisor
+        $this->assertSame(User::AWAITING_APPROVAL, $user->activation_code); // no code before the approval
+
+        $this->assertNull(app(\App\Services\UserRegistrationService::class)->approve($user->id));
+        $user->refresh();
         $this->assertMatchesRegularExpression('/^\d{6}$/', $user->activation_code);
 
         $this->post('/auth/activate', ['email' => $email, 'code' => 'wrong'])->assertSessionHas('error', 'Invalid activation code.');

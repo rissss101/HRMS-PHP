@@ -111,7 +111,7 @@ class LeaveService
                 if ($type === 'EL') {
                     $this->split->lockBalances($userId, $year);
                 }
-                $this->balanceService->requireSufficient($userId, $type, $year, $days);
+                $this->balanceService->requireSufficient($userId, $type, $year, $days, 0);
 
                 $leave = LeaveRequest::create([
                     'user_id' => $userId,
@@ -223,7 +223,7 @@ class LeaveService
                 if ($current === null) {
                     return false;
                 }
-                $this->balanceService->requireSufficient($userId, $type !== '' ? $type : $current->leave_type, $year, $days);
+                $this->balanceService->requireSufficient($userId, $type !== '' ? $type : $current->leave_type, $year, $days, $leaveId);
                 $pending->update($values);
                 $split = $this->split->enforce($leaveId, 'PENDING', 0, "employee #$userId");
 

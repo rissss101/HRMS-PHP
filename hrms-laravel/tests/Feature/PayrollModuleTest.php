@@ -73,10 +73,26 @@ class PayrollModuleTest extends LocalDatabaseTestCase
         $this->post('/UploadPayslips', ['period_year' => 'abc'])
             ->assertRedirect(route('admin.payslips.index', ['error' => 'Invalid period year provided.']));
         $this->post('/UploadPayslips', ['targetUserId' => '999999999', 'payslipFile' => $this->pdf()])
-            ->assertRedirect(route('admin.payslips.index', ['error' => 'Failed to save payroll record to database.']));
+            ->assertRedirect(route('admin.payslips.index', ['error' => 'Invalid recipient employee selected.']));
+        $this->assertSame([], Storage::disk('uploads')->files('Payroll')); // B72: nothing is stored for nobody
     }
 
-    public function test_who_may_open_and_upload_is_as_in_java(): void
+    /** B68: an EA form is for the year, whatever month the form sends; the next upload replaces it. */
+    public function test_an_ea_form_belongs_to_the_year_not_to_a_month(): void
+    {
+        $employee = $this->staff();
+        $this->actingAs($this->admin(), 'admin');
+
+        foreach (['March', 'April', 'Annual'] as $month) {
+            $this->post('/UploadPayslips', ['targetUserId' => (string) $employee->id, 'document_type' => 'EAFORM',
+                'period_month' => $month, 'period_year' => '2090', 'payslipFile' => $this->pdf()]);
+        }
+
+        $this->assertSame(['Annual'], array_column($this->rows($employee->id), 'period_month'));
+    }
+
+    /** P9: only the admin portal's HR Admin uploads. */
+    public function test_only_an_hr_admin_may_upload(): void
     {
         $this->get('/UploadPayslips')
             ->assertRedirect(route('admin.login', ['error' => 'Session required. Please log in as Admin.']));
@@ -89,11 +105,13 @@ class PayrollModuleTest extends LocalDatabaseTestCase
         $hrDepartment = DB::table('departments')->where('name', 'HR')->value('id');
         $this->assertNotNull($hrDepartment);
 
-        foreach ([['department_id' => $hrDepartment], ['role_id' => 4]] as $allowed) {
+        foreach ([['department_id' => $hrDepartment], ['role_id' => 3], ['role_id' => 4], ['role_id' => 6]] as $refused) {
             $this->app['auth']->forgetGuards();
-            $this->actingAs($this->staff($allowed), 'web')->get('/UploadPayslips')
-                ->assertOk()->assertSee('Upload All Selected');
+            $this->actingAs($this->staff($refused), 'web')->get('/UploadPayslips')->assertRedirectContains('/dashboard?error=');
+            $this->post('/UploadPayslips', [])->assertForbidden();
         }
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->admin('HR Admin'), 'admin')->get('/UploadPayslips')->assertOk()->assertSee('Upload All Selected');
     }
 
     public function test_a_superadmin_sees_the_page_read_only_and_cannot_upload(): void

@@ -38,8 +38,8 @@ class AiInsightController extends Controller
             return $this->json(['error' => 'Session expired. Please log in.'], 401);
         }
 
-        // An admin portal login without a staff login acts under the admin's own id, as in Java
-        $userId = (int) ($user?->id ?? $admin->id);
+        // B86: an admin login without a staff account is nobody in `users`; its super_admins id is never used as a staff id
+        $userId = (int) ($user?->id ?? 0);
         $role = $user ? strtolower(trim((string) $user->roleName())) : 'super admin';
         $isSuperAdmin = $admin !== null || $user?->isSuperadmin() || in_array($role, ['super admin', 'superadmin', 'app admin'], true);
         $isManager = $isSuperAdmin
@@ -69,6 +69,9 @@ class AiInsightController extends Controller
             }
         }
         // Staff: any target in the request is ignored
+        if ($self && $user === null) {
+            return $this->json(['error' => 'Self-analysis needs a staff account. Please select an employee instead.'], 400);
+        }
 
         $fromCache = ! $forceRefresh && $this->insights->cachedToday($targetUserId, $self) !== null;
 

@@ -29,6 +29,9 @@
     }
 
     $canEdit = in_array(strtoupper($statusRaw ?: 'PENDING'), ['PENDING', 'PENDING_SV'], true);
+    // What the edit dialog adds the tolls to: the distance part of a mileage claim.
+    $distanceAmount = $canEdit && strcasecmp($ct, 'MILEAGE') === 0
+        ? app(\App\Services\ClaimService::class)->mileageTotals(strtoupper((string) $c->trip_type), (string) $c->total_distance, $c->trip_breakdown, [])['amount'] : '';
     $cStatus = strtoupper($statusRaw ?: 'PENDING');
     $payoutReceipt = (string) ($c->payout_receipt_url ?? '');
     $receiptActive = $cStatus === 'COMPLETED' && $payoutReceipt !== '';
@@ -172,6 +175,9 @@
                                                 data-date="{{ $c->purchase_date?->format('Y-m-d') }}"
                                                 data-location="{{ $c->location ?? '' }}"
                                                 data-remarks="{{ $c->remarks ?? '' }}"
+                                                data-tolls="{{ $tollsJson }}"
+                                                data-distance-amount="{{ $distanceAmount }}"
+                                                data-has-receipt="{{ $c->hasReceipt() ? '1' : '0' }}"
                                                 onclick="openEditClaimModal(this)">
                                             <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>

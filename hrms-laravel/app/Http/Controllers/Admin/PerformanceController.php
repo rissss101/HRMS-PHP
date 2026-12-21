@@ -21,21 +21,26 @@ class PerformanceController extends Controller
 
     public function index()
     {
-        if (! $this->isAuthorized()) {
-            return redirect()->route('admin.login', ['error' => 'Session required. Please log in as HR Admin.']);
+        if ($this->scope() === false) {
+            return Auth::guard('web')->check()
+                ? redirect()->route('dashboard', ['error' => 'Access denied. HR Admin, Superadmin, CEO or Head of Department required.'])
+                : redirect()->route('admin.login', ['error' => 'Session required. Please log in as HR Admin.']);
         }
 
         return view('admin.performance', [
             'pageTitle' => 'Summary',
             'activePage' => 'performance',
+            // CEO and HOD are staff logins: they get the staff menu, not the admin one.
+            'staffShell' => $this->admins->current() === null,
             'period' => $this->performance->period('QUARTERLY', null, CarbonImmutable::today(), null),
         ]);
     }
 
     public function data(Request $request)
     {
-        if (! $this->isAuthorized()) {
-            return response()->json(['error' => 'HR Admin or Superadmin privileges required.'], 403);
+        $scope = $this->scope();
+        if ($scope === false) {
+            return response()->json(['error' => 'HR Admin, Superadmin, CEO or Head of Department required.'], 403);
         }
 
         try {
@@ -47,7 +52,7 @@ class PerformanceController extends Controller
         }
 
         try {
-            $data = $this->performance->aggregate($period, $this->performance->category($this->param($request, 'category')), $this->employeeIds($request));
+            $data = $this->performance->aggregate($period, $this->performance->category($this->param($request, 'category')), $this->employeeIds($request), $scope);
         } catch (QueryException $e) {
             report($e);
 
@@ -57,23 +62,10 @@ class PerformanceController extends Controller
         return response()->json($data)->header('Cache-Control', 'no-store');
     }
 
-    /** Any admin portal login; staff only if superadmin, role 3 or 4, or HR / CEO by role or department name. */
-    private function isAuthorized(): bool
+    /** Who may see which staff: see PerformanceService::scopeFor(). */
+    private function scope(): int|null|false
     {
-        if ($this->admins->current()) {
-            return true;
-        }
-        $user = Auth::guard('web')->user();
-        if (! $user) {
-            return false;
-        }
-        if ($user->isSuperadmin() || in_array((int) $user->role_id, [3, 4], true)) {
-            return true;
-        }
-        $allowed = ['hr', 'hr admin', 'ceo', 'super admin', 'superadmin'];
-
-        return in_array(strtolower(trim((string) $user->roleName())), $allowed, true)
-            || in_array(strtolower(trim((string) $user->sessionDepartment())), $allowed, true);
+        return $this->performance->scopeFor($this->admins->current(), Auth::guard('web')->user());
     }
 
     /** employeeIds as a comma-separated list, or employeeIds[] / employeeId. @return list<int> */

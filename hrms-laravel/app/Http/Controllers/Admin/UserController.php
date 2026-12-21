@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\AdminContext;
 use App\Services\AdminService;
+use App\Services\UserRegistrationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -23,22 +24,21 @@ class UserController extends Controller
 
     public function __construct(private AdminService $admin) {}
 
-    /** Open to any signed-in staff or admin, as in Java (P5, not changed). */
-    public function index(Request $request, AdminContext $admins): View
+    /** Changed on request (2026-12-21, P5): the admin portal only. Java let any signed-in staff member open it. */
+    public function index(Request $request, AdminContext $admins): View|RedirectResponse
     {
         $adminUser = $admins->current();
-        if ($adminUser !== null) {
-            $isSuperAdmin = $adminUser->isSuperadmin();
-            $isHrAdmin = $adminUser->isHrAdmin();
-        } else {
-            /** @var User $staff */
-            $staff = $request->user('web');
-            $isSuperAdmin = $staff->isSuperadmin();
-            $isHrAdmin = (int) $staff->role_id === 3;
+        if ($adminUser === null) {
+            return redirect()->route('dashboard', ['error' => 'Access denied. This page is for administrators only.']);
         }
+        $isSuperAdmin = $adminUser->isSuperadmin();
+        $isHrAdmin = $adminUser->isHrAdmin();
 
-        $employees = $this->admin->employees();
-        $count = fn (string $status) => count(array_filter($employees, fn ($e) => strcasecmp((string) $e->account_status, $status) === 0));
+        // New registrations first, so the Superadmin finds them at the top of the list.
+        $employees = collect($this->admin->employees())->sortBy(fn ($e) => match ($e->registration) {
+            'AWAITING_APPROVAL' => 0, 'CODE_SENT' => 1, default => 2,
+        })->values()->all();
+        $count = fn (string $status) => count(array_filter($employees, fn ($e) => ($e->registration ?? $e->account_status) === $status));
         $query = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : null;
 
         return view('admin.user-management', [
@@ -50,19 +50,34 @@ class UserController extends Controller
             'totalEmp' => count($employees),
             'activeCount' => $count('ENABLED'),
             'inactiveCount' => $count('DISABLED'),
-            'pendingCount' => $count('PENDING'),
+            'pendingCount' => $count('AWAITING_APPROVAL'),
             'adminError' => $query('error'),
             'adminSuccess' => $query('success'),
         ]);
     }
 
-    public function toggle(Request $request, AdminContext $admins): RedirectResponse
+    /** New on request (2026-12-21), not in Java: approve a registration and e-mail its activation code (or send a new code). */
+    public function approve(Request $request, AdminContext $admins, UserRegistrationService $registration): RedirectResponse
+    {
+        abort_unless($this->isSuperadmin($request, $admins), 403, 'Only Superadmin can approve registrations.');
+
+        $error = $registration->approve((int) $this->param($request, 'userId'));
+
+        return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), route('admin.users.index'),
+            $error === null ? 'success' : 'error',
+            $error ?? 'Registration approved. The activation code was sent to the user\'s email.');
+    }
+
+    private function isSuperadmin(Request $request, AdminContext $admins): bool
     {
         $staff = $request->user('web');
-        abort_unless(
-            $admins->current()?->isSuperadmin() || ($staff instanceof User && $staff->isSuperadmin()),
-            403, 'Only Superadmin can enable or disable user accounts.',
-        );
+
+        return $admins->current()?->isSuperadmin() || ($staff instanceof User && $staff->isSuperadmin());
+    }
+
+    public function toggle(Request $request, AdminContext $admins): RedirectResponse
+    {
+        abort_unless($this->isSuperadmin($request, $admins), 403, 'Only Superadmin can enable or disable user accounts.');
 
         $userId = $this->param($request, 'userId');
         if ($userId === null || trim($userId) === '') {
@@ -93,8 +108,11 @@ class UserController extends Controller
 
         $normalized = AdminService::storedStatus($status);
 
-        $ok = $this->admin->setStatus($id, $normalized);
         $default = route('admin.dashboard');
+        if ($refusal = $this->admin->statusRefusal($id, $normalized)) {
+            return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), $default, 'error', $refusal);
+        }
+        $ok = $this->admin->setStatus($id, $normalized);
 
         return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), $default,
             $ok ? 'success' : 'error',

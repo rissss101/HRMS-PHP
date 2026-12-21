@@ -137,7 +137,7 @@ class AuthController extends Controller
 
         if ($this->registration->isHodRole($roleId) && $departmentId > 0
             && $this->registration->activeHodUserId($departmentId) !== null) {
-            return $fail('This department already has an active Head of Department and the current account must be deactivated first.');
+            return $fail(UserRegistrationService::HOD_EXISTS);
         }
 
         if ($roleId === 1) {
@@ -160,8 +160,6 @@ class AuthController extends Controller
             return $fail('Email is already registered.');
         }
 
-        $code = sprintf('%06d', random_int(0, 999998));
-
         try {
             $this->registration->register([
                 'email' => $email,
@@ -171,7 +169,6 @@ class AuthController extends Controller
                 'address' => $this->text($request, 'address'),
                 'role_id' => $roleId,
                 'department_id' => $departmentId,
-                'activation_code' => $code,
                 'emergency_contact_phone' => $this->text($request, 'emergencyContactPhone'),
                 'emergency_contact_relation' => $this->text($request, 'emergencyContactRelation'),
                 // Supervisors do not choose a contract type.
@@ -184,18 +181,10 @@ class AuthController extends Controller
             return $fail('Registration failed.');
         }
 
-        try {
-            Mail::raw('Your activation code is: '.$code, fn ($mail) => $mail->to($email)->subject('Activate your Glosev HRMS Account'));
-        } catch (Throwable $e) {
-            report($e);
-
-            return $fail('Failed to send activation email.');
-        }
-
+        // Changed on request (2026-12-21): Java e-mailed the code here. Now the Superadmin approves the registration first
+        // (UserRegistrationService::approve sends the code).
         return $this->back([
-            'view' => 'activate',
-            'email' => $email,
-            'message' => 'Please enter the activation code sent to your email.',
+            'message' => 'Registration submitted. After the Super Admin approves it, an activation code will be sent to your email.',
         ]);
     }
 
@@ -208,10 +197,10 @@ class AuthController extends Controller
             return $retry($blocked);
         }
 
-        if (! $this->registration->activate($email, $this->text($request, 'code'))) {
+        if ($error = $this->registration->activate($email, $this->text($request, 'code'))) {
             $this->throttle->failed('activate', $email);
 
-            return $retry('Invalid activation code.');
+            return $retry($error);
         }
 
         $this->throttle->clear('activate', $email);

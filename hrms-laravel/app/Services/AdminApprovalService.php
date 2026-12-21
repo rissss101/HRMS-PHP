@@ -487,13 +487,14 @@ class AdminApprovalService
 
     /**
      * amendApprovedLeave(): only an APPROVED leave. Both balances involved are recalculated, and days newly charged
-     * to emergency leave beyond its balance become unpaid leave.
+     * to emergency leave beyond its balance become unpaid leave. Annual and medical leave are held to their balance unless
+     * $allowOverBalance is set (B89); an override is written to audit_logs.
      *
-     * @throws InsufficientBalanceException when unpaid leave cannot take them
+     * @throws InsufficientBalanceException when the balance does not cover the change, or unpaid leave cannot take the days
      * @throws OverlappingLeaveException when the employee has other leave on one of the new dates
      */
     public function amendLeave(int $leaveId, int $adminId, ?string $newType, string $start, string $end, int $newDays, string $remarks, string $reason,
-        ?LeaveSplit &$split = null): bool
+        ?LeaveSplit &$split = null, bool $allowOverBalance = false): bool
     {
         if ($leaveId <= 0 || $newDays <= 0 || trim($reason) === '') {
             return false;
@@ -504,7 +505,7 @@ class AdminApprovalService
         $owner = (int) DB::scalar('SELECT user_id FROM leave_requests WHERE id = ?', [$leaveId]);
 
         try {
-            return DB::transaction(function () use ($owner, $balances, $splitter, $leaveId, $adminId, $newType, $start, $end, $newDays, $remarks, $reason, &$split) {
+            return DB::transaction(function () use ($owner, $balances, $splitter, $leaveId, $adminId, $newType, $start, $end, $newDays, $remarks, $reason, &$split, $allowOverBalance) {
                 DB::table('users')->where('id', $owner)->lockForUpdate()->value('id');
                 $newYear = (int) substr($start, 0, 4);
                 if ($owner > 0 && str_starts_with(strtoupper((string) $newType), 'E')) {
@@ -538,6 +539,15 @@ class AdminApprovalService
                 $balances->lock($userId, $oldType, $oldYear);
                 if ($oldType !== $type || $oldYear !== $newYear) {
                     $balances->lock($userId, $type, $newYear);
+                }
+                // Only a change that takes more days is checked, so older over-balance leave can still be corrected.
+                if ($oldType !== $type || $oldYear !== $newYear || $newDays > $oldDays) {
+                    $over = $balances->requireAmendmentFits($userId, $type, $newYear, $allowOverBalance);
+                    if ($over > 0) {
+                        DB::table('audit_logs')->insert(['entity_type' => 'LEAVE', 'entity_id' => $leaveId, 'action' => 'AMEND_OVER_BALANCE',
+                            'user_id' => $userId, 'performed_by' => "admin #$adminId",
+                            'details' => "Leave #$leaveId amended to $type, $newDays day(s) in $newYear: ".Balance::days($over).' day(s) over the balance. Reason: '.trim($reason)]);
+                    }
                 }
                 // Only days newly charged to EL can move to unpaid leave; what was already EL stays.
                 $split = $splitter->enforce($leaveId, 'APPROVED', $oldType === 'EL' && $oldYear === $newYear ? $oldDays : 0, "admin #$adminId");

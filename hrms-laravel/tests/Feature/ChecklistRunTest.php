@@ -195,7 +195,9 @@ class ChecklistRunTest extends LocalDatabaseTestCase
                 'phone' => '0100000000', 'address' => 'x'])->assertSessionHas('message');
             $user = User::where('email', $email)->firstOrFail();
             $this->assertSame('DISABLED', $user->account_status);
-            $this->post('/auth/activate', ['email' => $email, 'code' => $user->activation_code])->assertSessionHas('message');
+            $this->asAdmin($this->sa)->post(route('admin.users.approve'), ['userId' => (string) $user->id])->assertRedirectContains('success=');
+            $this->app['auth']->forgetGuards();
+            $this->post('/auth/activate', ['email' => $email, 'code' => $user->fresh()->activation_code])->assertSessionHas('message');
             $this->post('/auth/login', ['email' => $email, 'password' => self::PASSWORD])->assertRedirect(route('onboarding.show'));
         });
         $this->row('3.2', function () use ($email, $form) {
@@ -379,15 +381,16 @@ class ChecklistRunTest extends LocalDatabaseTestCase
         });
         $this->row('7.2', function () use ($today) {
             $this->as($this->st)->post('/claims', ['claimType' => 'PURCHASE', 'amount' => '14.50', 'title' => 'Supplies', 'remarks' => '', 'purchaseDate' => $today,
+                'receipt' => $this->pdf('r.pdf'),
                 'itemCategory' => ['Others', 'Others'], 'itemDescription' => ['Pens', 'Paper'], 'itemAmount' => ['4.50', '10']])->assertSessionHas('message');
             $this->assertSame('14.50', $this->last('claims', $this->st)->amount);
         });
         $this->row('7.3', function () use ($today) {
-            $this->as($this->st)->post('/claims', ['claimType' => 'MEAL', 'amount' => '12.50', 'remarks' => 'Lunch', 'mealDate' => $today])->assertSessionHas('message');
+            $this->as($this->st)->post('/claims', ['claimType' => 'MEAL', 'amount' => '12.50', 'remarks' => 'Lunch', 'mealDate' => $today, 'receipt' => $this->pdf('r.pdf')])->assertSessionHas('message');
             $this->as($this->st)->post('/claims', ['claimType' => 'ACCOMMODATION', 'amount' => '100', 'remarks' => 'Hotel', 'purchaseDate' => $today, 'location' => ''])
                 ->assertSessionHas('error', 'Location is required for Accommodation claims.');
             $this->as($this->st)->post('/claims', ['claimType' => 'ACCOMMODATION', 'amount' => '100', 'remarks' => 'Hotel', 'purchaseDate' => $today, 'location' => 'Ipoh'])->assertSessionHas('message');
-            $this->as($this->st)->post('/claims', ['claimType' => 'MEDICAL', 'amount' => '5', 'remarks' => 'Clinic', 'purchaseDate' => $today])->assertSessionHas('message');
+            $this->as($this->st)->post('/claims', ['claimType' => 'MEDICAL', 'amount' => '5', 'remarks' => 'Clinic', 'purchaseDate' => $today, 'receipt' => $this->pdf('r.pdf')])->assertSessionHas('message');
         });
         $this->row('7.4', function () {
             $this->as($this->st)->post('/claims', ['claimType' => 'MEAL', 'amount' => '5', 'remarks' => 'Old', 'mealDate' => today()->subMonths(4)->format('Y-m-d')])
@@ -412,7 +415,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
         $this->row('7.8', function () use ($today) {
             $id = $this->claim($this->st);
             $this->as($this->st)->post('/claims/update', ['claimId' => (string) $id, 'claimType' => 'MEAL', 'amount' => '30', 'remarks' => 'Edited',
-                'purchaseDate' => $today, 'location' => ''])->assertSessionHas('message', "Claim #$id successfully updated.");
+                'purchaseDate' => $today, 'location' => '', 'receipt' => $this->pdf('r.pdf')])->assertSessionHas('message', "Claim #$id successfully updated.");
             $this->as($this->st)->get('/claims')->assertSee('Export to PDF');
 
             return 'edit saved; the PDF export needs a browser';
@@ -551,7 +554,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
                 ->assertStatus(400)->assertJson(['error' => 'Proof of payment receipt file is mandatory.']);
         });
         $this->row('9.3', function () use ($a, $b, $json) {
-            $this->as($this->fn)->post(route('payouts.process'), ['staffId' => (string) $this->st->id, 'claimIds' => "$a,$b", 'receipt' => $this->pdf('slip.pdf')], $json)
+            $this->as($this->fn)->post(route('payouts.process'), ['staffId' => (string) $this->st->id, 'claimIds' => "$a,$b", 'shownTotal' => '15.50', 'receipt' => $this->pdf('slip.pdf')], $json)
                 ->assertOk()->assertJson(['success' => true, 'claimCount' => 2]);
             $this->assertSame(2, DB::table('claims')->whereIn('id', [$a, $b])->where('status', 'COMPLETED')->count());
             $this->assertTrue(DB::table('notifications')->where('user_id', $this->st->id)->where('type', 'PAYOUT_PROCESSED')->exists());

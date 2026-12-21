@@ -150,9 +150,13 @@ class ApprovalModuleTest extends LocalDatabaseTestCase
         $this->assertContains('Your ADVANCE claim of RM 300.00 has been approved (Stage 1 - upload receipt after Proposed Use Date).', $messages);
         $this->assertContains('Your MEAL claim of RM 25.50 has been rejected.', $messages);
 
-        // an approved advance can still be rejected from the same screen (Java allows APPROVED -> REJECTED)
-        $this->act($boss, 'approvals.reject', ['type' => 'claim', 'requestId' => (string) $advance]);
-        $this->assertSame('REJECTED', DB::table('claims')->where('id', $advance)->value('status'));
+        // B43: a decided claim cannot be decided again (Java allowed APPROVED -> REJECTED or AWAITING_PAYOUT without a receipt)
+        foreach (['APPROVED', 'INCOMPLETE', 'AWAITING_PAYOUT', 'COMPLETED', 'REJECTED'] as $status) {
+            DB::table('claims')->where('id', $advance)->update(['status' => $status]);
+            $this->act($boss, 'approvals.approve', ['type' => 'claim', 'requestId' => (string) $advance]);
+            $this->act($boss, 'approvals.reject', ['type' => 'claim', 'requestId' => (string) $advance]);
+            $this->assertSame($status, DB::table('claims')->where('id', $advance)->value('status'));
+        }
     }
 
     public function test_activity_decision_records_the_approver_and_notifies(): void

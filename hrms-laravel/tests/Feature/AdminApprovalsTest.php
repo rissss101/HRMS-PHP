@@ -165,6 +165,31 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
                 'error' => "Failed to amend leave #$pending. Record must be in APPROVED status."]));
     }
 
+    /** B89 */
+    public function test_an_amendment_over_the_balance_needs_the_override_and_is_recorded(): void
+    {
+        $employee = $this->staff();
+        $year = (int) today()->addDay()->format('Y');
+        $leaveId = $this->leave($employee->id, ['status' => 'APPROVED']);
+        DB::table('leave_balances')->insert(['user_id' => $employee->id, 'leave_type' => 'AL', 'total_allocated' => 3, 'total_used' => 2, 'year' => $year]);
+        $form = ['leaveId' => $leaveId, 'leaveType' => 'AL', 'startDate' => today()->addDay()->format('Y-m-d'), 'endDate' => today()->addDays(5)->format('Y-m-d'),
+            'totalDays' => '5', 'remarks' => 'Longer', 'amendmentReason' => 'Boss asked'];
+        $audit = fn () => DB::table('audit_logs')->where('entity_type', 'LEAVE')->where('entity_id', $leaveId)->where('action', 'AMEND_OVER_BALANCE')->count();
+
+        $this->as($this->admin('HR Admin'), 'amendLeave', $form)->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'APPROVED',
+            'error' => "Leave not amended: it would be 2 day(s) over the Annual Leave balance for $year (3 allocated, 5 used with this change). Tick \"Allow over balance\" in the amendment form to save it anyway."]));
+        $this->assertEquals(2, DB::table('leave_requests')->where('id', $leaveId)->value('total_days'));
+        $this->assertSame(0, $audit());
+
+        $this->as($this->admin('HR Admin'), 'amendLeave', $form + ['allowOverBalance' => '1'])->assertRedirectContains('success=');
+        $this->assertEquals(5, DB::table('leave_requests')->where('id', $leaveId)->value('total_days'));
+        $this->assertSame(1, $audit());
+
+        // Making it shorter needs no override, even while it is still over the balance
+        $this->as($this->admin('HR Admin'), 'amendLeave', ['endDate' => today()->addDays(4)->format('Y-m-d'), 'totalDays' => '4'] + $form)->assertRedirectContains('success=');
+        $this->assertSame(1, $audit());
+    }
+
     public function test_amending_an_approved_claim_keeps_an_audit_trail_and_refuses_unknown_types(): void
     {
         $employee = $this->staff();

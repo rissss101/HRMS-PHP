@@ -104,7 +104,16 @@ class PayoutModuleTest extends LocalDatabaseTestCase
         $b = $this->claim($employee->id, ['amount' => '5.25']);
         $finance = $this->staff(['department_id' => 2]);
 
-        $response = $this->pay($finance, ['staffId' => (string) $employee->id, 'claimIds' => "$a,$b,$a", 'receipt' => $this->slip('Slip.PDF')])->assertOk();
+        // B51: nothing is paid when the page showed another total, or none
+        $form = ['staffId' => (string) $employee->id, 'claimIds' => "$a,$b,$a"];
+        $this->pay($finance, $form + ['receipt' => $this->slip()])->assertStatus(400)
+            ->assertJson(['error' => 'The payout total is missing. Please reload the page and try again.']);
+        $this->pay($finance, $form + ['shownTotal' => '15.24', 'receipt' => $this->slip()])->assertStatus(409)
+            ->assertJson(['error' => 'Payout was not processed. The total has changed from RM 15.24 to RM 15.25 since this page was opened. Please reload the page and check the claims again.']);
+        $this->assertSame('AWAITING_PAYOUT', DB::table('claims')->where('id', $a)->value('status'));
+        $this->assertSame([], Storage::disk('uploads')->files('Payout'));
+
+        $response = $this->pay($finance, $form + ['shownTotal' => '15.25', 'receipt' => $this->slip('Slip.PDF')])->assertOk();
         $response->assertJson(['success' => true, 'message' => 'Payout of RM 15.25 successfully processed.', 'claimCount' => 2, 'totalAmount' => 15.25]);
 
         $tx = DB::table('payout_transactions')->where('staff_id', $employee->id)->first();
@@ -159,11 +168,11 @@ class PayoutModuleTest extends LocalDatabaseTestCase
         $done = $this->claim($employee->id, ['status' => 'COMPLETED']);
         $by = $this->staff(['department_id' => 2]);
 
-        $this->pay($by, ['staffId' => (string) $employee->id, 'claimIds' => "$mine,$theirs", 'receipt' => $this->slip()])->assertStatus(500)
+        $this->pay($by, ['shownTotal' => '1', 'staffId' => (string) $employee->id, 'claimIds' => "$mine,$theirs", 'receipt' => $this->slip()])->assertStatus(500)
             ->assertJson(['error' => 'Payout was not processed. One or more selected claims are no longer awaiting payout. Please reload the page and try again.']);
-        $this->pay($by, ['staffId' => (string) $employee->id, 'claimIds' => "$mine,$done", 'receipt' => $this->slip()])->assertStatus(500)
+        $this->pay($by, ['shownTotal' => '1', 'staffId' => (string) $employee->id, 'claimIds' => "$mine,$done", 'receipt' => $this->slip()])->assertStatus(500)
             ->assertJson(['error' => 'Payout was not processed. One or more selected claims are no longer awaiting payout. Please reload the page and try again.']);
-        $this->pay($by, ['staffId' => (string) $employee->id, 'claimIds' => "$mine,99999999", 'receipt' => $this->slip()])->assertStatus(500)
+        $this->pay($by, ['shownTotal' => '1', 'staffId' => (string) $employee->id, 'claimIds' => "$mine,99999999", 'receipt' => $this->slip()])->assertStatus(500)
             ->assertJson(['error' => 'Payout was not processed. One or more selected claims are no longer awaiting payout. Please reload the page and try again.']);
 
         $this->assertSame('AWAITING_PAYOUT', DB::table('claims')->where('id', $mine)->value('status'));

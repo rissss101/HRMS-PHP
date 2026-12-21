@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\PayoutTotalChangedException;
 use App\Models\Claim;
 use App\Models\PayoutTransaction;
 use Illuminate\Support\Collection;
@@ -75,8 +76,11 @@ class PayoutService
      * (their messages are shown to the user, as in Java); anything else is a database error.
      *
      * @param  list<int>  $claimIds
+     * @param  string  $shownTotal  the total the page showed; when the stored total differs nothing is paid (B51)
+     *
+     * @throws PayoutTotalChangedException
      */
-    public function process(int $staffId, array $claimIds, string $receiptUrl, int $processedBy): PayoutTransaction
+    public function process(int $staffId, array $claimIds, string $receiptUrl, int $processedBy, string $shownTotal): PayoutTransaction
     {
         if ($staffId <= 0) {
             throw new InvalidArgumentException('Invalid staffId: '.$staffId);
@@ -88,7 +92,7 @@ class PayoutService
             throw new InvalidArgumentException('Mandatory receipt URL / proof of payment is missing.');
         }
 
-        return DB::transaction(function () use ($staffId, $claimIds, $receiptUrl, $processedBy) {
+        return DB::transaction(function () use ($staffId, $claimIds, $receiptUrl, $processedBy, $shownTotal) {
             $marks = implode(',', array_fill(0, count($claimIds), '?'));
             $rows = DB::select("SELECT id, user_id, amount, status FROM claims WHERE id IN ($marks) FOR UPDATE", $claimIds);
 
@@ -106,6 +110,11 @@ class PayoutService
             }
             if (count($rows) !== count($claimIds)) {
                 throw new InvalidArgumentException('Some claim IDs were not found in the database (expected '.count($claimIds).', found '.count($rows).')');
+            }
+
+            if (bccomp($total, $shownTotal, 2) !== 0) {
+                throw new PayoutTotalChangedException('The total has changed from RM '.$shownTotal.' to RM '.$total
+                    .' since this page was opened. Please reload the page and check the claims again.');
             }
 
             $id = DB::table('payout_transactions')->insertGetId([

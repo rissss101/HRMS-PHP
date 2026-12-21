@@ -48,9 +48,9 @@ class TeamService
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('lr.id, u.full_name AS employee_name, d.name AS department_name, lr.leave_type, lr.start_date, lr.end_date,
                 COALESCE(lr.total_days, DATEDIFF(lr.end_date, lr.start_date) + 1) AS total_days,
-                lr.remarks, lr.status, lr.mc_slip_url, lr.created_at');
+                lr.remarks, lr.status, lr.mc_slip_url, lr.created_at, u.manager_id');
 
-        return $this->scope($query, $all, $managerId)->orderByDesc('lr.created_at')->get();
+        return $this->withOwnFilesOnly($this->scope($query, $all, $managerId)->orderByDesc('lr.created_at')->get(), 'mc_slip_url', $managerId);
     }
 
     /** @return Collection<int, Claim> purchase claims carry their line items */
@@ -60,12 +60,12 @@ class TeamService
             ->join('users as u', 'c.user_id', '=', 'u.id')
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('c.id, u.full_name AS employee_name, d.name AS department_name, c.claim_type, c.amount, c.remarks, c.status,
-                c.receipt_url, c.purchase_date, c.created_at');
+                c.receipt_url, c.purchase_date, c.created_at, u.manager_id');
 
         $claims = $this->scope($query, $all, $managerId)->orderByDesc('c.created_at')->get();
         $claims->filter(fn (Claim $claim) => strcasecmp((string) $claim->claim_type, 'PURCHASE') === 0)->load('items');
 
-        return $claims;
+        return $this->withOwnFilesOnly($claims, 'receipt_url', $managerId);
     }
 
     /** @return Collection<int, ActivityReport> */
@@ -75,9 +75,24 @@ class TeamService
             ->join('users as u', 'ar.user_id', '=', 'u.id')
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('ar.id, u.full_name AS employee_name, d.name AS department_name, ar.category, ar.activity_name, ar.activity_date,
-                ar.start_time, ar.end_time, ar.location, ar.client_name, ar.activity_details, ar.document_url, ar.status, ar.created_at');
+                ar.start_time, ar.end_time, ar.location, ar.client_name, ar.activity_details, ar.document_url, ar.status, ar.created_at, u.manager_id');
 
-        return $this->scope($query, $all, $managerId)->orderByDesc('ar.activity_date')->orderByDesc('ar.created_at')->get();
+        return $this->withOwnFilesOnly($this->scope($query, $all, $managerId)->orderByDesc('ar.activity_date')->orderByDesc('ar.created_at')->get(),
+            'document_url', $managerId);
+    }
+
+    /** P6: no link to a document the viewer may not open (only the applicant's own manager and a Superadmin may, FileAccessService). */
+    private function withOwnFilesOnly(Collection $rows, string $column, int $viewerId): Collection
+    {
+        if (auth('web')->user()?->isSuperadmin() || app(AdminContext::class)->current()?->isSuperadmin()) {
+            return $rows;
+        }
+
+        return $rows->each(function ($row) use ($column, $viewerId) {
+            if ((int) $row->manager_id !== $viewerId || $viewerId <= 0) {
+                $row->$column = null;
+            }
+        });
     }
 
     /** KPI counts: member, pending leave, pending claim and pending activity. */

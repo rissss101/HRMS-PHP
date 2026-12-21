@@ -233,7 +233,7 @@ class ApprovalController extends Controller
         $split = null;
         try {
             $done = $start !== null && $end !== null && $this->admin->amendLeave($id, $who['id'], $this->param($request, 'leaveType'), $start, $end, $days,
-                (string) $this->param($request, 'remarks'), $reason, $split);
+                (string) $this->param($request, 'remarks'), $reason, $split, $this->param($request, 'allowOverBalance') === '1');
         } catch (InsufficientBalanceException|OverlappingLeaveException $e) {
             return $this->go('leaves', 'APPROVED', $e->getMessage());
         }

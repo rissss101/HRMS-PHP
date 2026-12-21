@@ -8,6 +8,12 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 // Replaces: hrms-java/.../model/User.java
 class User extends Authenticatable
 {
+    /**
+     * users.activation_code of a new registration that the Superadmin has not approved yet. After approval the
+     * column holds the 6-digit code, and after activation it is NULL. (account_status is DISABLED until then.)
+     */
+    public const AWAITING_APPROVAL = 'PENDING';
+
     protected $table = 'users';
 
     public $timestamps = false; // created_at is filled by the database
@@ -67,10 +73,30 @@ class User extends Authenticatable
         );
     }
 
+    /** Registered, but not activated yet: waiting for the Superadmin's approval, or approved and holding a code. */
+    public function isUnactivatedRegistration(): bool
+    {
+        return $this->account_status === 'DISABLED' && $this->activation_code !== null;
+    }
+
     /** Member of the Finance department (there is no Finance role): the only people who may use Finance Payouts. */
     public function isFinance(): bool
     {
         return (int) $this->department_id === 2 || strcasecmp((string) $this->department?->name, 'Finance') === 0;
+    }
+
+    /** Head of department: role 2 (named "Supervisor" in the data) or a HOD role name. */
+    public function isHod(): bool
+    {
+        return (int) $this->role_id === 2 || in_array(
+            strtolower(trim((string) $this->roleName())), ['hod', 'supervisor', 'head of department'], true);
+    }
+
+    /** The CEO tier, by the role names used across the application, or role 4 ("Boss/Supervisor"). */
+    public function isCeo(): bool
+    {
+        return (int) $this->role_id === 4 || in_array(
+            strtolower(trim((string) $this->roleName())), ['ceo', 'boss', 'ceo/boss', 'boss/supervisor'], true);
     }
 
     /** Java User.isHrAdmin(): role id 3 or an HR role name. */

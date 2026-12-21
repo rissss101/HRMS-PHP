@@ -94,6 +94,18 @@ class ClaimService
         return bccomp($difference, self::TOLERANCE, 2) <= 0 ? $submitted : $expected;
     }
 
+    /** Sum of purchase items. @param list<array{amount: string}> $items */
+    public function itemsTotal(array $items): string
+    {
+        return array_reduce($items, fn ($sum, $item) => bcadd($sum, $item['amount'], 2), '0.00');
+    }
+
+    /** B38: the types whose form requires a receipt. Mileage and accommodation are optional; an advance takes its receipt after use. */
+    public function needsReceipt(string $type): bool
+    {
+        return ! in_array($type, ['MILEAGE', 'ACCOMMODATION', 'ADVANCE'], true);
+    }
+
     // ── Reading ─────────────────────────────────────────────────────────────────
 
     /** Newest first, with the Finance payout receipt joined in. */
@@ -128,13 +140,13 @@ class ClaimService
             ->first();
     }
 
-    /** Medical claims of this calendar year that still count against the limit, as a decimal string. */
+    /** Medical claims of this calendar year that count against the limit, those awaiting payout included (B7), as a decimal string. */
     public function yearlyMedicalTotal(int $userId, int $excludeClaimId = 0): string
     {
         $sql = "SELECT COALESCE(SUM(amount), 0) AS total FROM claims
                 WHERE user_id = ? AND claim_type IN ('MEDICAL', 'MC_EXPENSE')
                   AND YEAR(COALESCE(purchase_date, DATE(created_at))) = YEAR(CURRENT_DATE)
-                  AND status IN ('PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'APPROVED', 'COMPLETED')"
+                  AND status IN ('PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'APPROVED', 'AWAITING_PAYOUT', 'COMPLETED')"
             .($excludeClaimId > 0 ? ' AND id <> ?' : '');
         $row = DB::selectOne($sql, $excludeClaimId > 0 ? [$userId, $excludeClaimId] : [$userId]);
 
@@ -215,39 +227,46 @@ class ClaimService
         return Claim::where('id', $claimId)->update(['receipt_url' => $url]) > 0;
     }
 
-    /** Stage 2 of a cash advance: the receipt arrives and the claim waits for verification. */
+    /** Stage 2 of a cash advance: the receipt arrives and the claim waits for verification. Only after the first approval (B8). */
     public function uploadReceipt(int $claimId, int $userId, string $url): bool
     {
         return DB::update(
             "UPDATE claims SET receipt_url = ?, status = 'PENDING_VERIFICATION', performance_penalty = 0
-             WHERE id = ? AND user_id = ? AND status IN ('APPROVED', 'INCOMPLETE', 'PENDING_SV')
+             WHERE id = ? AND user_id = ? AND status IN ('APPROVED', 'INCOMPLETE')
                AND (proposed_date IS NULL OR CURRENT_DATE >= proposed_date)",
             [$url, $claimId, $userId]
         ) > 0;
     }
 
-    /** Edits a claim that is still pending. False when it is no longer pending or the database refuses it. */
-    public function updatePending(
-        int $claimId, int $userId, string $claimType, string $amount, ?string $purchaseDate,
-        string $remarks, ?string $receiptUrl, ?string $location,
-    ): bool {
-        $values = ['claim_type' => $claimType, 'amount' => $amount, 'remarks' => $remarks];
-
-        if ($purchaseDate !== null) {
-            $values['purchase_date'] = $purchaseDate;
-        }
-        if ($receiptUrl !== null && trim($receiptUrl) !== '') {
-            $values['receipt_url'] = trim($receiptUrl);
-        }
-        if ($location !== null) {
-            $values['location'] = trim($location);
-        }
-
+    /**
+     * Edits a claim that is still pending, together with its lines, in one transaction (B37). The lists replace the
+     * stored lines. False when the claim is no longer pending or the database refuses it.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  list<array{category: string, description: string, amount: string}>  $items
+     * @param  list<array{name: string, amount: string}>  $tolls
+     */
+    public function updatePending(int $claimId, int $userId, array $values, array $items, array $tolls): bool
+    {
         try {
-            // "Changed" rows only: an unchanged save still counts, as the match is what Java's count tests.
-            $matched = Claim::where('id', $claimId)->where('user_id', $userId)->whereIn('status', ['PENDING', 'PENDING_SV'])->exists();
+            return DB::transaction(function () use ($claimId, $userId, $values, $items, $tolls) {
+                if (Claim::where('id', $claimId)->where('user_id', $userId)->whereIn('status', ['PENDING', 'PENDING_SV'])->lockForUpdate()->first() === null) {
+                    return false;
+                }
+                Claim::where('id', $claimId)->update($values);
 
-            return $matched && Claim::where('id', $claimId)->update($values) >= 0;
+                ClaimItem::where('claim_id', $claimId)->delete();
+                foreach ($items as $item) {
+                    ClaimItem::create(['claim_id' => $claimId, 'item_category' => $item['category'],
+                        'item_description' => $item['description'], 'item_amount' => $item['amount']]);
+                }
+                ClaimToll::where('claim_id', $claimId)->delete();
+                foreach ($tolls as $toll) {
+                    ClaimToll::create(['claim_id' => $claimId, 'toll_name' => $toll['name'], 'amount' => $toll['amount']]);
+                }
+
+                return true;
+            });
         } catch (QueryException $e) {
             report($e);
 

@@ -29,9 +29,135 @@ class ClaimModuleTest extends LocalDatabaseTestCase
         ]);
     }
 
+    /** Sends a receipt with every claim that needs one, as the form does (B38); 'receipt' => null leaves it out. */
     private function submit(User $user, array $form)
     {
-        return $this->actingAs($user)->post('/claims', $form);
+        return $this->actingAs($user)->post('/claims', array_filter($form + ['receipt' => $this->receipt()], fn ($v) => $v !== null));
+    }
+
+    private function receipt(): UploadedFile
+    {
+        return UploadedFile::fake()->createWithContent('r.pdf', 'RECEIPT')->mimeType('application/pdf');
+    }
+
+    private function edit(User $user, int $id, array $form)
+    {
+        return $this->actingAs($user)->post('/claims/update', $form + ['claimId' => (string) $id, 'remarks' => 'Edited', 'purchaseDate' => $this->today(), 'location' => '']);
+    }
+
+    private function lines(string $table, string $name, string $amount, int $id): array
+    {
+        return DB::table($table)->where('claim_id', $id)->orderBy('id')->get()->map(fn ($r) => [$r->$name, $r->$amount])->all();
+    }
+
+    /** B38 */
+    public function test_a_claim_that_needs_a_receipt_is_not_saved_without_one(): void
+    {
+        $user = $this->staff();
+        $message = 'A receipt is required for this type of claim. Please attach a PDF, PNG, or JPG file.';
+
+        $this->submit($user, $this->meal(['receipt' => null]))->assertSessionHas('error', $message);
+        $this->submit($user, $this->meal(['receipt' => UploadedFile::fake()->create('x.exe', 1, 'application/x-msdownload')]))->assertSessionHas('error', $message);
+
+        $this->mock(\App\Services\FileVault::class)->shouldReceive('store')->andReturn(false);
+        $this->submit($user, $this->meal())->assertSessionHas('error', 'Claim was not submitted because its receipt could not be saved. Please try again.');
+        $this->assertSame(0, DB::table('claims')->where('user_id', $user->id)->count());
+        $this->assertSame(0, DB::table('notifications')->where('user_id', $user->id)->count());
+
+        $id = $this->claim($user);
+        $this->edit($user, $id, ['claimType' => 'MEAL', 'amount' => '5'])->assertSessionHas('error', $message);
+        $this->submit($user, ['claimType' => 'ACCOMMODATION', 'amount' => '9', 'remarks' => 'Hotel', 'purchaseDate' => $this->today(), 'location' => 'KL', 'receipt' => null])
+            ->assertSessionHas('message');
+    }
+
+    /** B7: money approved but not yet paid counts against the RM 300. */
+    public function test_a_medical_claim_awaiting_payout_counts_against_the_limit(): void
+    {
+        $user = $this->staff();
+        $this->claim($user, ['claim_type' => 'MEDICAL', 'amount' => 280, 'status' => 'AWAITING_PAYOUT']);
+
+        $this->submit($user, ['claimType' => 'MEDICAL', 'amount' => '20.01', 'remarks' => 'Clinic', 'purchaseDate' => $this->today()])
+            ->assertSessionHas('error', 'Annual medical claim limit of RM300 exceeded. Remaining balance: RM20.00.');
+        $this->actingAs($user)->get('/claims')->assertSee('RM 280.00');
+    }
+
+    /** B8 */
+    public function test_an_advance_takes_no_receipt_before_it_is_approved(): void
+    {
+        $user = $this->staff();
+        $id = $this->claim($user, ['claim_type' => 'ADVANCE', 'proposed_date' => $this->today(), 'purchase_date' => $this->today()]);
+        $message = 'Receipt can only be uploaded after the cash advance has been approved.';
+
+        $this->actingAs($user)->post('/documents/upload', ['id' => (string) $id, 'type' => 'CASH_ADV', 'documentFile' => $this->receipt()])->assertSessionHas('error', $message);
+        $this->actingAs($user)->post('/claims/receipt', ['claimId' => (string) $id, 'receiptFile' => $this->receipt()])->assertSessionHas('error', $message);
+        $this->assertSame(['PENDING_SV', null], [DB::table('claims')->where('id', $id)->value('status'), DB::table('claims')->where('id', $id)->value('receipt_url')]);
+    }
+
+    /** B37: the lines are edited with the claim and make up its amount. */
+    public function test_editing_purchase_items_recalculates_the_amount(): void
+    {
+        $user = $this->staff();
+        $id = $this->claim($user, ['claim_type' => 'PURCHASE', 'amount' => 15, 'receipt_url' => 'Claim/x.pdf']);
+        DB::table('claim_items')->insert(['claim_id' => $id, 'item_category' => 'Others', 'item_description' => 'Pens', 'item_amount' => 15]);
+
+        // An amount alone cannot part from the items
+        $this->edit($user, $id, ['claimType' => 'PURCHASE', 'amount' => '999'])->assertSessionHas('message');
+        $this->assertSame('15.00', DB::table('claims')->where('id', $id)->value('amount'));
+
+        $this->edit($user, $id, ['claimType' => 'PURCHASE', 'amount' => '999', 'linesEdited' => '1', 'itemCategory' => ['Others', 'Office (Pantry)'],
+            'itemDescription' => ['Pens', 'Tea'], 'itemAmount' => ['12', '4.20']])->assertSessionHas('message');
+        $this->assertSame([['Pens', '12.00'], ['Tea', '4.20']], $this->lines('claim_items', 'item_description', 'item_amount', $id));
+        $this->assertSame('16.20', DB::table('claims')->where('id', $id)->value('amount'));
+
+        $this->edit($user, $id, ['claimType' => 'PURCHASE', 'amount' => '1', 'linesEdited' => '1'])->assertSessionHas('error', 'Please add at least one item to the Purchase claim.');
+        $this->edit($user, $id, ['claimType' => 'MILEAGE', 'amount' => '1'])->assertSessionHasAll(['error']);
+
+        // Another type keeps no items
+        $this->edit($user, $id, ['claimType' => 'MEAL', 'amount' => '8', 'linesEdited' => '1'])->assertSessionHas('message');
+        $this->assertSame([], $this->lines('claim_items', 'item_description', 'item_amount', $id));
+        $this->assertSame('8.00', DB::table('claims')->where('id', $id)->value('amount'));
+    }
+
+    public function test_editing_mileage_tolls_recalculates_the_amount(): void
+    {
+        $user = $this->staff();
+        $id = $this->claim($user, ['claim_type' => 'MILEAGE', 'amount' => 9.5, 'origin' => 'A', 'destination' => 'B', 'total_distance' => 10, 'trip_type' => 'ONE_WAY']);
+        DB::table('claim_tolls')->insert(['claim_id' => $id, 'toll_name' => 'Plaza', 'amount' => 3]);
+
+        $this->edit($user, $id, ['claimType' => 'MILEAGE', 'amount' => '500', 'linesEdited' => '1', 'tollName' => ['Plaza', 'Bridge'], 'tollAmount' => ['2.50', '1']])
+            ->assertSessionHas('message');
+        $this->assertSame([['Plaza', '2.50'], ['Bridge', '1.00']], $this->lines('claim_tolls', 'toll_name', 'amount', $id));
+        $this->assertSame('10.00', DB::table('claims')->where('id', $id)->value('amount'));
+
+        $this->edit($user, $id, ['claimType' => 'MILEAGE', 'amount' => '500', 'linesEdited' => '1'])->assertSessionHas('message');
+        $this->assertSame('6.50', DB::table('claims')->where('id', $id)->value('amount'));
+        $this->assertSame([], $this->lines('claim_tolls', 'toll_name', 'amount', $id));
+    }
+
+    public function test_editing_an_advance_moves_its_date_of_use(): void
+    {
+        $user = $this->staff();
+        $id = $this->claim($user, ['claim_type' => 'ADVANCE', 'proposed_date' => $this->today(3), 'purchase_date' => $this->today(3)]);
+
+        $this->edit($user, $id, ['claimType' => 'CASH_ADV', 'amount' => '50', 'purchaseDate' => $this->today()])->assertSessionHas('error', 'Proposed Date of Use must be in the future.');
+        $this->edit($user, $id, ['claimType' => 'CASH_ADV', 'amount' => '50', 'purchaseDate' => $this->today(9)])->assertSessionHas('message');
+        $row = DB::table('claims')->where('id', $id)->first();
+        $this->assertSame(['ADVANCE', $this->today(9), $this->today(9)], [$row->claim_type, $row->purchase_date, $row->proposed_date]);
+
+        $this->edit($user, $id, ['claimType' => 'MEAL', 'amount' => '50', 'purchaseDate' => ''])->assertSessionHas('error', 'Claim date is required.');
+        $this->edit($user, $id, ['claimType' => 'MEAL', 'amount' => '50', 'receipt' => $this->receipt()])->assertSessionHas('message');
+        $row = DB::table('claims')->where('id', $id)->first();
+        $this->assertSame(['MEAL', $this->today(), null], [$row->claim_type, $row->purchase_date, $row->proposed_date]);
+    }
+
+    /** PHP keeps only the last of several fields with one name unless the name ends in []. */
+    public function test_the_repeated_fields_of_the_form_are_sent_as_lists(): void
+    {
+        $script = file_get_contents(public_path('assets/js/claim.js'));
+        foreach (['tollName', 'tollAmount', 'itemCategory', 'itemDescription', 'itemAmount'] as $name) {
+            $this->assertStringContainsString("name=\"{$name}[]\"", $script);
+            $this->assertStringNotContainsString("name=\"$name\"", $script);
+        }
     }
 
     private function meal(array $extra = []): array
@@ -271,7 +397,7 @@ class ClaimModuleTest extends LocalDatabaseTestCase
         $this->actingAs($stranger)->post('/documents/upload', ['id' => (string) $early, 'type' => 'CASH_ADV', 'documentFile' => $pdf()])
             ->assertSessionHas('error');
         $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf()])
-            ->assertSessionHas('error', 'Failed to update document. Please ensure the record is currently in INCOMPLETE or PENDING status.');
+            ->assertSessionHas('error', 'Failed to update document. Please ensure the record is currently in INCOMPLETE or APPROVED status.');
     }
 
     public function test_the_claim_form_receipt_action_follows_the_same_rule(): void
@@ -314,7 +440,7 @@ class ClaimModuleTest extends LocalDatabaseTestCase
     public function test_an_edited_medical_claim_does_not_count_against_itself(): void
     {
         $user = $this->staff();
-        $id = $this->claim($user, ['claim_type' => 'MEDICAL', 'amount' => 280]);
+        $id = $this->claim($user, ['claim_type' => 'MEDICAL', 'amount' => 280, 'receipt_url' => 'Claim/x.pdf']);
         $edit = ['claimId' => (string) $id, 'claimType' => 'MC_EXPENSE', 'remarks' => 'Clinic', 'location' => ''];
 
         $this->actingAs($user)->post('/claims/update', ['amount' => '300'] + $edit)->assertSessionHas('message');

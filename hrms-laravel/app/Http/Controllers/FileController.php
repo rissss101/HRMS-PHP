@@ -2,11 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\AdminContext;
+use App\Services\FileAccessService;
 use App\Services\FileVault;
-use App\Services\HrDirectoryService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\Response;
@@ -28,14 +26,14 @@ class FileController extends Controller
 
     public function show(Request $request): Response
     {
-        // Login is the only check (P6 in the plan), except for employee documents: see mayOpen().
         $path = ltrim(trim(rawurldecode($request->path())), '/');
         $path = preg_replace('#^claims?/#i', '', $path);
         $path = preg_replace('#^uploads?/#i', '', $path);
 
         $file = $this->locate(ltrim($path, '/'));
         abort_if($file === null, 404);
-        abort_unless($this->mayOpen($file), 403, 'Access denied.');
+        $relative = $this->relative($file);
+        abort_unless(app(FileAccessService::class)->mayOpen($relative), 403, 'Access denied.'); // P6
 
         $extension = strtolower(pathinfo($file, PATHINFO_EXTENSION));
         $type = self::INLINE_TYPES[$extension] ?? null;
@@ -63,35 +61,23 @@ class FileController extends Controller
             $response->setContentDisposition($type ? 'inline' : 'attachment', basename($file), 'file.'.$extension);
         }
 
-        $response->setPrivate();
-        $response->setMaxAge(86400);
+        if (str_starts_with(strtolower($relative), 'media/')) {
+            $response->setPrivate();
+            $response->setMaxAge(86400);
+        } else {
+            // Not kept by the browser: the next person to sign in on the same computer must pass the check too.
+            $response->headers->set('Cache-Control', 'private, no-store');
+        }
 
         return $response;
     }
 
-    /**
-     * Changed on request (2026-12-16): files under Employees/<id>/ (IC, CV) are only for HR,
-     * Superadmin and that employee. Judged on the resolved file, so no spelling of the address skips it.
-     */
-    private function mayOpen(string $file): bool
+    /** The path inside the uploads folder. The check uses the resolved file, so no spelling of the address skips it. */
+    private function relative(string $file): string
     {
         $root = realpath(Storage::disk('uploads')->path(''));
-        $segments = explode('/', str_replace('\\', '/', substr($file, strlen($root) + 1)));
 
-        if (strcasecmp($segments[0], 'Employees') !== 0) {
-            return true;
-        }
-
-        $admin = app(AdminContext::class)->current();
-
-        if ($admin && ($admin->isSuperadmin() || $admin->isHrAdmin())) {
-            return true;
-        }
-
-        $user = Auth::guard('web')->user();
-
-        return $user !== null
-            && ((string) $user->id === ($segments[1] ?? '') || app(HrDirectoryService::class)->canView($user));
+        return str_replace('\\', '/', substr($file, strlen($root) + 1));
     }
 
     /** The file inside the uploads folder, also trying each known sub-folder. */

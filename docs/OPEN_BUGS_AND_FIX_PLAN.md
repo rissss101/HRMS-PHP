@@ -1,6 +1,6 @@
 # Open bugs and fix plan
 
-As of 16 December 2026, Laravel HRMS. IDs match `MIGRATION_PLAN.md`. Fixed items are not listed.
+As of 21 December 2026, Laravel HRMS. IDs match `MIGRATION_PLAN.md`. Fixed items are not listed.
 
 **Where these come from:** almost all were copied from the Java system on purpose, so that behaviour stayed the same. They come from reading the code and from automated tests. Browser testing may find more.
 
@@ -10,30 +10,54 @@ As of 16 December 2026, Laravel HRMS. IDs match `MIGRATION_PLAN.md`. Fixed items
 
 | Wave | What | Items | Needs your decision |
 | --- | --- | --- | --- |
-| 0 | Safe fixes: messages, display, error text | 15 | No |
-| 1 | Access and permission risks | 6 | Yes, all |
-| 2 | Money and leave accuracy | 12 | Yes, mostly |
-| 3 | Missing or broken features | 10 | Some |
+| 0 | Safe fixes: messages, display, error text, package updates | 16 | No |
+| 1 | Access and permission risks | **Done** (4 fixed, 2 accepted) | |
+| 2 | Money and leave accuracy | **Done** (12 fixed) | |
+| 3 | Missing or broken features | 11 | Some |
 | 4 | Reporting, speed and minor | 22 | Some |
 
 **Fixed on 16 December 2026 at your request** (removed from the tables below): P1 payouts are Finance department only; P3 and B9, B16, B46 only the applicant's own supervisor decides, nobody approves their own application, CEO-level applications go to HR; P4 attendance corrections are Superadmin only; N1 no internal error text; N2 payouts are recorded under the Finance staff member. Details: `MIGRATION_PLAN.md`, "Rules changed on 16 December 2026".
 
-Recommended order: **1 before go-live**, then 0 (quick), then 2, 3 and 4. Each fix gets an automated test, is noted in the migration plan under "Logic changed on request", and is re-checked with the matching row of the browser checklist.
+**Fixed on 21 December 2026:** Waves 1 and 2, the registration approval, and B65. Details: `MIGRATION_PLAN.md`, "Rules changed on 21 December 2026".
 
-## Wave 1: access and permission risks
+Recommended order: 0 (quick), then 3 and 4. Each fix gets an automated test, is noted in the migration plan under "Logic changed on request", and is re-checked with the matching row of the browser checklist.
 
-| ID | Severity | Bug | Fix plan | Decide? | Size |
+## Most critical bugs for real users
+
+What is still open and most likely to hurt staff who use the system daily, ranked by impact. The earlier ranks 1 to 8, 11 and 12 were closed on 21 December 2026.
+
+| Rank | ID | Impact on real users | Why it is critical | Wave |
+| --- | --- | --- | --- | --- |
+| 1 | B92 | Outdated Symfony and Guzzle packages have known security holes; one lets a crafted upload point at any file on the server | This app takes uploads from every employee | 0 |
+| 2 | Roles | The CEO's own account still has the role Supervisor, and one Finance employee has no manager | That employee's requests go to HR Admin instead of the CEO; new HODs would report to the test CEO | See "Answer to 1" |
+| 3 | B6 | Leave cancellation requests have no screen | They stay `PENDING_CANCELLATION` and keep using leave balance forever | 3 |
+| 4 | B3 | A password-reset flag sends users to a missing page; no "forgot password" | Locked-out users cannot get back in without developer help | 3 |
+
+**Before go-live, at minimum:** all four.
+
+## Wave 1: access and permission risks (done)
+
+P6, P9, P5 and P10 are **fixed** (21 December 2026). P8 and P7 are **accepted by the stakeholder** and stay as they are.
+
+| ID | Severity | Bug | Fix plan | Decide? | Size |Remark|
 | --- | --- | --- | --- | --- | --- |
-| P6 | High | Any signed-in user can open payslips, receipts and MC slips by address | Per-folder rules: owner, their approver, HR, Finance for payouts | Yes | M |
-| P8 | High | The public calendar shows names and leave types, including medical | Require login, or show only "On leave" when signed out | Yes | S |
-| P9 | High | Any HR department member or role 3/4 can upload or overwrite anyone's payslip | Restrict to HR Admin | Yes | S |
-| P5 | High | Any signed-in staff can open the user-management list | Restrict to admins | Yes | S |
-| P10 | High | The performance page is open to anyone in HR or with role 3 or 4 | Restrict to HR Admin, Superadmin, CEO | Yes | S |
-| P7 | High | Distance, WFH/Outstation and edited claim amounts are self-declared | Recalculate edited amounts on the server; require approval for WFH/Outstation | Yes | L |
+| P6 | High | Any signed-in user can open payslips, receipts and MC slips by address | Per-folder rules: owner, their approver, HR, Finance for payouts | Yes | M |User can only open for their own only payslip, receipt and MC slips, but hr admin can view other user payslip due to it is their job to upload the payslip|
 
-## Wave 2: money and leave accuracy
+| P8 | High | The public calendar shows names and leave types, including medical | Require login, or show only "On leave" when signed out | NO | S |Let it be because this is the requirement from stakeholder and i already double check it|
 
-| ID | Bug | Fix plan | Decide? | Size |
+| P9 | High | Any HR department member or role 3/4 can upload or overwrite anyone's payslip | Restrict to HR Admin | Yes | S |The job to upload and overwrite the payslip is limit to admin hr only|
+
+| P5 | High | Any signed-in staff can open the user-management list | Restrict to admins | Yes | S |Any staff should not be able to access any admin page|
+
+| P10 | High | The performance page is open to anyone in HR or with role 3 or 4 | Restrict to HR Admin, Superadmin, CEO | Yes | S |Another role that able to see the performance page is HOD
+
+| P7 | High | Distance, WFH/Outstation and edited claim amounts are self-declared | Recalculate edited amounts on the server; require approval for WFH/Outstation | NO | L |Let it be because i already double check it against requirement and stakeholder
+
+## Wave 2: money and leave accuracy (done)
+
+All 12 are **fixed** (21 December 2026).
+
+| ID | Bug | Fix plan | Decide? | Size | Remark|
 | --- | --- | --- | --- | --- |
 | B7 | Medical limit ignores claims awaiting payout, so RM 300 can be exceeded | Include `AWAITING_PAYOUT` in the total and the charts | Yes | S |
 | B88 | Pending AL/MC requests do not reserve balance | Subtract pending days when checking a new request | Yes | M |
@@ -47,6 +71,82 @@ Recommended order: **1 before go-live**, then 0 (quick), then 2, 3 and 4. Each f
 | B86 | An admin login with no staff account is analysed under an unrelated employee's ID | No self-analysis without a staff account | No | S |
 | B72 | A payslip for a non-existent employee saves the file with no record | Check the employee exists first | No | S |
 | B68 | A second EA form under another month adds a duplicate | Ignore the month for EA forms | Yes | S |
+
+Please execute wave 1 and wave 2 first, then help me figure below things out :
+1. I noticed this from early in the beginning where my role and department setting in the database is a little bit confusing. my idea was there was two table which is department(HR,Finance,Marketing,Sales and Technical) and a role (Staff, HOD, CEO(the only on boss in the current company)). So there so many misunderstanding in the codebase logic due to this role/department clash.
+2. The registration logic is not completed yet, i leave it to the end to fix it. The domain that allowed to register and login into this system is only @glosev, currently any domain can login due to testing. so during the registration 
+
+### Answer to 1: roles and departments
+
+**Your decisions (21 December 2026):**
+
+| Question | Your answer | State |
+| --- | --- | --- |
+| Who is the CEO? | One person, the director: user ID 8 | Code done; **the data change below is waiting for your approval** |
+| HR staff and HR HOD | Same access for now: every HR employee can read all staff information, including the HR HOD's. The HR HOD approves the HR staff's requests. HR Admin keeps its current functions | Already worked this way; now covered by a test |
+| Department without a HOD | Its staff report to the CEO. A new HOD reports to the CEO and takes over the department | Done |
+
+What the code does now:
+
+- A second active CEO cannot be appointed, and a Supervisor who registers in Management is no longer treated as one.
+- When a HOD is disabled or gets another role, their staff report to the CEO. When a new HOD is activated, the staff move to that HOD.
+- The manager is worked out again at activation, because the department may have changed while the registration waited.
+
+**Data change, not run yet** (back up first; IDs are those of the development copy):
+
+```sql
+UPDATE users SET role_id = 6, manager_id = NULL WHERE id = 8;      -- the CEO gets the CEO role
+UPDATE users SET manager_id = 8 WHERE manager_id = 10034;          -- the test CEO's staff report to the CEO
+UPDATE users SET account_status = 'DISABLED' WHERE id = 10034;     -- the test CEO account
+UPDATE users SET manager_id = 8 WHERE id = 10011;                  -- Finance has no HOD, so its employee reports to the CEO
+```
+
+The rest of this section is the earlier proposal to rename and remove roles and departments. It is **not** approved and nothing of it has been changed.
+
+**You are right, and it does cause wrong behaviour.** What the database holds today:
+
+| Your idea | Database today |
+| --- | --- |
+| Roles: Staff, HOD, CEO | Staff (1), **Supervisor** (2), **HR** (3), **Boss/Supervisor** (4), **Superadmin** (5), CEO (6) |
+| Departments: HR, Finance, Marketing, Sales, Technical | HR (1), Finance (2), Sales (3), Technical (4), **Administration** (5), **Management** (6). No Marketing |
+
+What goes wrong because of it:
+
+1. **CEO has three definitions:** role 6, role 4, or "a Supervisor in Management with no manager" (used at registration).
+2. **"No manager" is treated as CEO level.** The one Finance employee has no manager, so that person's leave and claims go to HR like the CEO's.
+3. **HR has three definitions:** role 3, the HR department, and the HR Admin portal account. Each page checks a different mix. A normal employee in the HR department can open the HR directory, but cannot decide CEO applications.
+4. **HOD is stored as "Supervisor".** Code that looks for a role named "HOD" finds nobody.
+5. **IDs are written into the code** (department 1 = HR, 2 = Finance, 6 = Management).
+
+Proposed target: the *role* says how senior someone is, the *department* says what they work on.
+
+| Now | Becomes |
+| --- | --- |
+| Role 2 Supervisor | Renamed **HOD** |
+| Role 3 HR | Retired: such a user becomes **Staff or HOD in the HR department** |
+| Role 4 Boss/Supervisor | Retired (no user has it) |
+| Role 5 Superadmin | Retired as a staff role (no user has it); Superadmin stays an admin portal account |
+| Role 6 CEO | Stays; one person only |
+| Department Administration | Removed (no user has it) |
+| Department Management | Kept for the CEO only, or the CEO has no department |
+| Department Marketing | Added |
+
+In the code, one class would answer "is this person CEO, HOD, HR or Finance?", and every page would ask it. A missing manager would become a data error to fix, not "CEO level".
+
+**Needed from you:** approval. This changes rows in `roles`, `departments` and `users`, so it also needs a backup first.
+
+### Answer to 2: registration and login domain
+
+- **Registration already refuses** other domains: `.env` has `ALLOWED_EMAIL_DOMAINS=glosev.com`.
+- **Login does not check the domain.** That is a small change, but three working accounts use gmail.com, two of them Supervisors in Management. They would be locked out, so their e-mail addresses must change first.
+- **Registration approval (done, 21 December 2026):**
+  1. The user registers with a `glosev.com` address. The account is locked and no code is sent.
+  2. The Superadmin sees it under **Activations** (listed first in User Management, with a count) and presses **Approve**.
+  3. The user receives a 6-digit code and a link by e-mail, enters the code, and can sign in.
+
+  "Resend Code" sends a new code. The normal Enable button does not work on such an account, so the approval and the code cannot be skipped. If the e-mail cannot be sent, the registration stays waiting.
+- **There is no Reject button**, because you did not ask for one. An unwanted registration stays in the list, locked.
+- **E-mail must work before go-live:** the development copy only writes e-mails to a log file (`MAIL_MAILER=log`).
 
 ## Wave 3: missing or broken features
 
@@ -62,11 +162,13 @@ Recommended order: **1 before go-live**, then 0 (quick), then 2, 3 and 4. Each f
 | B48 | HR Admin sees bank approve/reject buttons that answer 403 | Hide them from HR Admin | No | S |
 | B60 | HR staff cannot open Team | Add HR to the access list, if intended | Yes | S |
 | B74 | A Superadmin staff account has no menu link to the HR directory | Add the link | No | S |
+| B91 | Purchase claim: the "Please specify" text for the category Others is not saved | Save it with the item | Yes (where to store it) | S |
 
 ## Wave 0: safe fixes (no rule changes)
 
 | ID | Bug | Fix plan | Size |
 | --- | --- | --- | --- |
+| B92 | `composer audit` reports known security holes in Guzzle and Symfony (http-foundation, mime, mailer, routing, error-handler) | Update those packages, run all tests | S |
 | B41 | After rejecting, the page says "approved successfully" | Compare the right action word | S |
 | B42, B33, B50 | Decided activities show as "amended by admin", with a wrong or empty name | Record amendments only for real amendments; read the name from the admin table | M |
 | B44, B85 | Half days are shown as whole or zero days | Show one decimal | S |
@@ -98,12 +200,12 @@ Recommended order: **1 before go-live**, then 0 (quick), then 2, 3 and 4. Each f
 | B58 | Dashboard does not check onboarding | Redirect to onboarding | Yes |
 | B59, B67 | Any admin login counts as Superadmin on Team and user management | Use the real admin role | Yes |
 | B62 | Staff with no role are hidden from the CEO | Include them | No |
-| B65 | "Pending Activations" is always 0 | Count accounts awaiting activation, or remove | Yes |
 | B66 | Dashboard CEO approve actions have no button | Remove the unused actions | No |
 | B70 | Payslip upload accepts any file type | Accept PDF only | Yes |
 | B75 | PDF export needs a public CDN | Serve the library locally | No |
 | B81 | Unused date range and status filter in history | Preselect the filter or remove | No |
 | B54 | HR payslip section on the dashboard is commented out | Remove it | No |
+| B90 | The medical limit adds up this calendar year only, so a December expense claimed in January counts in neither year | Check the year of the expense date | Yes |
 | S18 | Registration reveals that an e-mail is already registered | Kept by your decision | Yes |
 
 ## Open questions
@@ -111,6 +213,9 @@ Recommended order: **1 before go-live**, then 0 (quick), then 2, 3 and 4. Each f
 - Should **clock-out** require a detected location, as clock-in now does?
 - Should statutory numbers have a format check on the server?
 - For B6: who approves a cancellation request?
+- Roles: may the four-line data change under "Answer to 1" be run?
+- Login: should it refuse other domains too? The CEO's own account is a gmail.com address, so it would be locked out until its e-mail changes.
+- Registration: should the Superadmin be able to reject one? If so, is the user told, and may they register again?
 
 ## Action needed from you (not code)
 

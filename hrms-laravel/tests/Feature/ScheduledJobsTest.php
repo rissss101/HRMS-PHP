@@ -51,6 +51,22 @@ class ScheduledJobsTest extends LocalDatabaseTestCase
         $this->assertSame(4, DB::table('notifications')->where('user_id', $user->id)->where('type', 'like', 'CASH_ADV%')->count());
     }
 
+    /** B77: only an advance that was approved (and so paid out) owes a receipt. */
+    public function test_an_advance_that_was_not_approved_gets_no_receipt_warning(): void
+    {
+        $user = $this->staff();
+        $ids = array_map(fn ($status) => $this->advance($user->id, ['status' => $status, 'escalation_level' => 3, 'last_escalation_date' => now()->subDays(9)->toDateString()]),
+            ['PENDING', 'PENDING_SV', 'AWAITING_PAYOUT']);
+
+        $this->artisan('hrms:cash-advance-checks')->assertSuccessful();
+
+        foreach ($ids as $id) {
+            $this->assertNotSame('INCOMPLETE', $this->claim($id)->status);
+            $this->assertSame(0, (int) $this->claim($id)->performance_penalty);
+        }
+        $this->assertSame(0, DB::table('notifications')->where('user_id', $user->id)->where('type', 'like', 'CASH_ADV%')->count());
+    }
+
     public function test_finance_is_told_once_two_days_before(): void
     {
         $user = $this->staff(['full_name' => 'Advance Person']);

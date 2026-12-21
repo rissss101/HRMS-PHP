@@ -95,7 +95,7 @@ Route::middleware('auth:web,admin')->controller(\App\Http\Controllers\TeamContro
     Route::get('/team', 'index')->name('team.index');
 });
 
-// Module 12: user management page (any signed-in staff or admin, as in Java: P5) and the status toggle (Superadmin only, checked inside).
+// Module 12: user management page (admin portal only, checked inside: P5) and the status toggle (Superadmin only, checked inside).
 Route::middleware('auth:web,admin')->get('/admin/user-management.jsp', [\App\Http\Controllers\Admin\UserController::class, 'index'])->name('admin.users.index');
 Route::middleware('auth:web,admin')->get('/user-management.jsp', [\App\Http\Controllers\Admin\UserController::class, 'index']);
 foreach (['/ToggleUserStatusServlet', '/admin/toggle-user-status', '/admin/toggleUserStatus', '/ToggleUserStatus'] as $i => $uri) {
@@ -104,7 +104,9 @@ foreach (['/ToggleUserStatusServlet', '/admin/toggle-user-status', '/admin/toggl
         $route->name('admin.users.toggle');
     }
 }
-// Module 12: staff by department list for the admin performance page (needs a login).
+// Module 12: approval of new registrations (new on request, 2026-12-21; Superadmin only, checked inside).
+Route::middleware('auth:web,admin')->post('/admin/registrations/approve', [\App\Http\Controllers\Admin\UserController::class, 'approve'])->name('admin.users.approve');
+// Module 12: staff by department list for the performance page (same access as that page, checked inside: P10).
 Route::middleware('auth:web,admin')->get('/api/staffByDept', [\App\Http\Controllers\Api\StaffByDeptController::class, 'index'])->name('api.staffByDept');
 Route::middleware('auth:web,admin')->get('/api/admin/staffByDept', [\App\Http\Controllers\Api\StaffByDeptController::class, 'index']);
 // Module 5: leave (Java: LeaveController, DocumentUploadController). The admin portal may open it too, as in Java.

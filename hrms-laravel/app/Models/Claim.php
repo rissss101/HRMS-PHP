@@ -50,6 +50,12 @@ class Claim extends Model
         return $this->isAdvance() ? 'CASH_ADV' : (string) $this->claim_type;
     }
 
+    /** Still waiting for the first decision, so no advance receipt can be handed in yet (B8). */
+    public function isBeforeApproval(): bool
+    {
+        return in_array(strtoupper((string) $this->status), ['PENDING', 'PENDING_SV'], true);
+    }
+
     /** Proposed date, or the purchase date when none (Claim.getProposedDate). */
     public function effectiveProposedDate(): ?\Illuminate\Support\Carbon
     {

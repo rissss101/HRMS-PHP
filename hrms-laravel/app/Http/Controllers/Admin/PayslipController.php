@@ -26,7 +26,7 @@ class PayslipController extends Controller
         $admin = $this->admins->current();
         $user = Auth::guard('web')->user();
 
-        if (! $this->payroll->canDistribute($admin, $user)) {
+        if (! $this->payroll->canOpenPage($admin)) {
             return $user
                 ? redirect()->route('dashboard', ['error' => 'Forbidden: HR Admin privileges required to access payslip uploads.'])
                 : redirect()->route('admin.login', ['error' => 'Session required. Please log in as Admin.']);
@@ -35,7 +35,7 @@ class PayslipController extends Controller
         return view('admin.upload-payslips', [
             'pageTitle' => 'Upload Payslips & EA Forms',
             'activePage' => 'upload_payslips',
-            'isSuperAdmin' => $admin?->isSuperadmin() || $user?->isSuperadmin(),
+            'isSuperAdmin' => ! $this->payroll->canUpload($admin),
             'employees' => $this->payroll->roster(),
             'error' => $this->param($request, 'error'),
             'message' => $this->param($request, 'message'),
@@ -50,7 +50,7 @@ class PayslipController extends Controller
 
         abort_if($admin?->isSuperadmin() || $user?->isSuperadmin(), 403,
             'Forbidden: Uploading payslips is exclusively assigned to HR Admin.');
-        abort_unless($this->payroll->canDistribute($admin, $user), 403,
+        abort_unless($this->payroll->canUpload($admin), 403,
             'Forbidden: Only HR Admin is authorized to upload payslips or EA forms.');
 
         $type = strtoupper(trim($this->first($request, 'document_type', 'documentType') ?? 'PAYSLIP'));
@@ -68,7 +68,7 @@ class PayslipController extends Controller
         if ($target !== null) {
             $id = $this->employeeId($target);
 
-            if ($id === null) {
+            if ($id === null || ! $this->payroll->employeeExists($id)) { // B72
                 return $this->back($request, false, 'Invalid recipient employee selected.');
             }
 

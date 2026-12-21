@@ -446,7 +446,7 @@ Conventions for all modules:
 - Mileage rate **RM 0.65/km** (`assets/js/claim.js:24`, `model/Claim.java`). The amount is calculated in the browser and trusted by the server (S7). Tolls go to `claim_tolls`, purchase items to `claim_items`.
 - Medical limit RM300 per year ("Annual medical claim limit of RM300 exceeded. Remaining balance: RMx."), see B7.
 - Initial status `PENDING_SV`. Edit only `PENDING`/`PENDING_SV`.
-- Receipt upload (`APPROVED`, `INCOMPLETE` or `PENDING_SV`, on or after the proposed date) → `PENDING_VERIFICATION` and clears the performance penalty. Message says "marked as Completed" (B8).
+- Receipt upload (`APPROVED` or `INCOMPLETE`; Java also `PENDING_SV`, closed 2026-12-21, B8; on or after the proposed date) → `PENDING_VERIFICATION` and clears the performance penalty. Message says "marked as Completed" (B8).
 - Status flow:
   - Ordinary claim: `PENDING_SV` → `AWAITING_PAYOUT` → `COMPLETED`
   - Cash advance: `PENDING_SV` → `APPROVED` (`stage1_approved_at`) → receipt → `PENDING_VERIFICATION` → `AWAITING_PAYOUT` → `COMPLETED`
@@ -1070,7 +1070,7 @@ Checked: 6 new feature tests (118 in total pass), compiled view, the page script
 
 | ID | Issue |
 | --- | --- |
-| B51 | The payout total is the sum of the stored claim amounts and the page shows the total the browser computed; they are not compared, so a stale page pays what the database holds |
+| B51 | The payout total is the sum of the stored claim amounts and the page shows the total the browser computed; they are not compared, so a stale page pays what the database holds. **Fixed 2026-12-21** |
 | B52 | A payout can include a claim of the person processing it. **Not a bug (your confirmation, 2026-12-16):** only Finance pays, and Finance processing their own claims is the company's workflow |
 | B53 | The staff list and the claim list are two separate reads; a claim paid by someone else in between is only caught when the payout runs ("Claim #N is not in AWAITING_PAYOUT status") |
 
@@ -1116,7 +1116,7 @@ Checked: 6 new feature tests (118 in total pass), compiled view, the page script
 | ID | Issue (ported as is) |
 | --- | --- |
 | B64 | **Fixed on request (2026-12-16).** `users.account_status` only holds `ENABLED`/`DISABLED`, but the dashboard and the toggle wrote `ACTIVE`, `INACTIVE`, `SUSPENDED`, so every change failed. Now Activate stores `ENABLED`; Deactivate and Suspend both store `DISABLED` (Suspend is therefore the same as Deactivate). The pages read `ENABLED`/`DISABLED`, the Suspend button is hidden on a disabled account, and success messages name the stored value. The table is unchanged |
-| B65 | With B64 fixed, the Active and Disabled counts work. "Pending Activations" / pending counts stay 0: no stored value means "pending" |
+| B65 | With B64 fixed, the Active and Disabled counts work. "Pending Activations" / pending counts stay 0: no stored value means "pending". **Fixed 2026-12-21** with the registration approval |
 | B66 | The CEO approve/reject actions exist on the dashboard POST but the page has no button for them (the CEO queue is handled on the Approvals page) |
 | B67 | Any admin portal login, including an HR admin, is accepted by the user-management page; its "Superadmin" label comes from the session role only |
 ### Module 13 result — Payroll (converted)
@@ -1129,11 +1129,11 @@ Checked: 6 new feature tests (118 in total pass), compiled view, the page script
 
 | ID | Issue (ported as is) |
 | --- | --- |
-| B68 | The month box is only greyed out for an EA form, so a month is still sent and stored. A second EA form for the same year under another month adds a second entry instead of replacing |
+| B68 | The month box is only greyed out for an EA form, so a month is still sent and stored. A second EA form for the same year under another month adds a second entry instead of replacing. **Fixed 2026-12-21** |
 | B69 | The upload page defaults are fixed: year 2026, month August (bulk) and October (single) |
 | B70 | The server accepts any file type; only the browser asks for PDF |
 | B71 | A staff user (not an admin login) who opens the upload page gets the admin sidebar with the Superadmin menu, which has no Upload Payslips link |
-| B72 | An upload for an employee id that does not exist stores the file but no record |
+| B72 | An upload for an employee id that does not exist stores the file but no record. **Fixed 2026-12-21** |
 | B73 | The department filter on the upload page is a fixed list, not the departments table |
 
 ### Module 14 result — HR Directory & Documents (converted)
@@ -1173,7 +1173,7 @@ Checked: 6 new feature tests (118 in total pass), compiled view, the page script
 
 | ID | Issue (ported as is) |
 | --- | --- |
-| B77 | A cash advance that was never approved (still pending) also gets the missing-receipt warnings and can be flagged INCOMPLETE |
+| B77 | A cash advance that was never approved (still pending) also gets the missing-receipt warnings and can be flagged INCOMPLETE. **Fixed 2026-12-21** |
 | B78 | The "Finance" transfer alert is sent to the HR address |
 | B79 | Approval reminders match exactly 3 days before (or 7 days after), so a day when cron does not run is never made up |
 | B80 | The 08:00 job already runs the cash-advance checks; the 08:15 job repeats them |
@@ -1211,7 +1211,7 @@ Converted 2026-12-16. Replaces `controller/admin/AdminPerformanceController`, `c
 | --- | --- |
 | B84 | The quarterly weekly view has 13 buckets, so data on day 92 of a quarter is left out |
 | B85 | Leave days are shown as whole numbers, so half days are rounded |
-| B86 | An admin-portal login with no staff account is analysed in "self" mode under its `super_admins` id, which can match an unrelated employee in `users` |
+| B86 | An admin-portal login with no staff account is analysed in "self" mode under its `super_admins` id, which can match an unrelated employee in `users`. **Fixed 2026-12-21** |
 | B87 | The personal-data check scans the whole request, so a staff name that is also an ordinary word in the prompt stops the Gemini call (the local analysis is shown) |
 
 The medical-claim difference between the chart and the table is B7.
@@ -1243,8 +1243,8 @@ Before using on real data:
 
 | ID | Issue (ported as is) |
 | --- | --- |
-| B88 | Requests waiting for approval do not reserve AL or MC balance, so several can be submitted against the same days; approval then refuses the ones that no longer fit |
-| B89 | An admin amending approved leave is not checked against the AL or MC balance |
+| B88 | Requests waiting for approval do not reserve AL or MC balance, so several can be submitted against the same days; approval then refuses the ones that no longer fit. **Fixed 2026-12-21** |
+| B89 | An admin amending approved leave is not checked against the AL or MC balance. **Fixed 2026-12-21** |
 
 ## Logic changed on request
 
@@ -1299,6 +1299,37 @@ Checked: `tests/Feature/ApproverRuleTest.php` and updated module tests; 201 test
 **Display change (2026-12-16, your request):** conflict alerts no longer appear in the list rows of the approval pages (supervisor and admin); they show inside View Details only. Java shows them in the rows too.
 
 **No two leave requests for the same day (2026-12-16, your request):** a new application or an edit is refused when the employee already has leave on any of the dates (every status except rejected, cancelled and expired; any leave type). Java has no such check. Admin amendment of approved leave is held to the same rule (your decision).
+
+## Rules changed on 21 December 2026
+
+Your remarks in `OPEN_BUGS_AND_FIX_PLAN.md`, Waves 1 and 2. These change who can do what, or what is accepted, on purpose. P7 and P8 stay as they are (accepted by the stakeholder).
+
+| # | Before | After |
+| --- | --- | --- |
+| P5 | Any signed-in staff could open the user list | Admin portal logins only. Staff go back to the dashboard: "Access denied. This page is for administrators only." |
+| P6 | Any signed-in user could open any uploaded file by its address | `FileAccessService` checks the folder and the record that points to the file. **Payslips:** the employee and HR Admin. **Claim receipts:** the claimant, the person who decides the claim, Superadmin, and Finance once it is awaiting payout or paid. **MC slips and activity files:** the applicant, the person who decides, Superadmin. **Payout slips:** Finance and the paid employee. **IC / CV:** unchanged (2026-12-16). **Media:** any signed-in user. A file no record points to is refused. Personal files are no longer kept in the browser cache. The Team page leaves out links the viewer may not open |
+| P9 | HR department, roles 3 and 4 and HR Admin could upload payslips | HR Admin in the admin portal only; Superadmin still sees the page read-only |
+| P10 | Performance page: HR department, roles 3 and 4, admins | HR Admin, Superadmin, CEO, and HOD. An HOD sees direct reports only, as on the Team page. New sidebar link "Performance Summary" for HOD and CEO. The staff-by-department list follows the same rule |
+| B7 | Claims awaiting payout did not count against RM 300 | They count, in the limit and in the chart |
+| B8 | An advance waiting for approval took a receipt and skipped the approval | "Receipt can only be uploaded after the cash advance has been approved." |
+| B37 | Editing changed the amount but not the lines | The edit dialog edits purchase items and tolls, and the server calculates the total. A claim cannot be changed *into* Mileage (it has no route). Changing away from Purchase or Mileage removes the lines. An advance edits its date of use, which must be in the future |
+| B38 | A claim could be sent without a receipt | Required on the server for every type except Mileage, Accommodation and Cash Advance. If the file cannot be saved, the claim is not saved either |
+| B43 | An approved advance could still be rejected, or approved again without a receipt | The row is locked; only `PENDING`, `PENDING_SV` and `PENDING_VERIFICATION` can be decided |
+| B51 | A stale page paid whatever the database held | The page sends the total it showed; when it differs nothing is paid and the page asks for a reload |
+| B68 | An EA form was stored under a month | Always stored as "Annual"; a new upload replaces the one of that year |
+| B72 | A payslip for an unknown employee stored a file with no record | "Invalid recipient employee selected."; nothing is stored |
+| B77 | Advances that were never approved got receipt warnings and a penalty | Approved advances only |
+| B86 | An admin login was analysed under an unrelated employee's ID | "Self-analysis needs a staff account. Please select an employee instead." |
+| B88 | Pending AL/MC requests held no balance | Pending days are taken off when a request is submitted or edited. The message says how many days await approval |
+| B89 | An admin amendment ignored the AL/MC balance | Refused when it does not fit, unless "Allow over balance" is ticked; that is written to `audit_logs` (`AMEND_OVER_BALANCE`). Shortening leave is never refused |
+
+**Conversion bug found and fixed:** the claim form sent all toll and item rows under one name (`tollName`, `itemAmount`, …). Java reads every value; PHP keeps only the last. From the browser, every Purchase claim was refused and Mileage claims lost their tolls. The names now end in `[]`. The earlier tests posted lists directly, so they did not notice.
+
+**Not changed:** an HR Admin or Superadmin can still amend the amount of an approved claim by hand; that is an audited override.
+
+New files: `app/Services/FileAccessService.php` (replaces the login-only check of `FileServlet.java`), `app/Exceptions/PayoutTotalChangedException.php`, `tests/Feature/FileOwnershipTest.php`. No database change.
+
+Checked: 223 automated tests pass. The claim edit dialog was also run in Chrome on a saved copy of the page. The other changed pages were not opened in a real browser.
 
 ## Encrypted financial data
 
@@ -1383,12 +1414,12 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 | P2 (S2) | Critical | **Closed for the directory and document viewer (your decision, 2026-12-16):** only HR and Superadmin. In Java any user with the Staff role can read everyone's personal, bank and tax data, IC and CV. The files themselves can still be opened by address, see P6 |
 | P3 (S3) | Critical | **Closed (your decision, 2026-12-16):** only the applicant's own supervisor; no self-approval. In Java the approver is not checked against the applicant; the data has 4 self-approvals and approvals outside direct reports |
 | P4 (S3) | Critical | **Closed (your decision, 2026-12-16):** Superadmin only (not HR Admin, not supervisors). In Java `approveCorrection` has no role or ownership check |
-| P5 (S5) | High | The user-management page lists all employees to any logged-in staff |
-| P6 (S5) | High | Any logged-in user can open any uploaded file if they know or guess its path, including payslips, claim receipts and MC slips. **Closed for `Employees/<id>/` (IC, CV) on your decision, 2026-12-16:** only HR, Superadmin and that employee |
-| P7 (S7) | High | Distance, WFH/Outstation mode (which skips the geofence) and edited claim amounts are self-declared |
-| P8 (S9) | High | The public calendar shows names, departments and leave types, including medical, without login |
-| P9 | High | Payslips and EA forms for any employee can be uploaded (and overwritten) by any staff member in the HR department, anyone with role 3 or 4 (`Boss/Supervisor`), and any admin portal login except a superadmin |
-| P10 | High | **AI review closed (your decision, 2026-12-16):** Supervisors, HODs and role 2 get direct reports only; Superadmin, admin sessions and the CEO tier (`CEO`, `Boss`, `Boss/Supervisor`), as on the Team page, still see anyone. **Still open:** the performance page is open to anyone in the HR department or with role 3 or 4 |
+| P5 (S5) | High | The user-management page lists all employees to any logged-in staff. **Closed 2026-12-21:** admin logins only |
+| P6 (S5) | High | Any logged-in user can open any uploaded file if they know or guess its path, including payslips, claim receipts and MC slips. **Closed for `Employees/<id>/` (IC, CV) on your decision, 2026-12-16:** only HR, Superadmin and that employee. **Closed for every folder 2026-12-21:** see "Rules changed on 21 December 2026" |
+| P7 (S7) | High | Distance, WFH/Outstation mode (which skips the geofence) and edited claim amounts are self-declared. **Accepted by the stakeholder (2026-12-21), stays as it is.** Edited mileage and purchase totals are now calculated from their lines (B37) |
+| P8 (S9) | High | The public calendar shows names, departments and leave types, including medical, without login. **Accepted by the stakeholder (2026-12-21), stays as it is** |
+| P9 | High | Payslips and EA forms for any employee can be uploaded (and overwritten) by any staff member in the HR department, anyone with role 3 or 4 (`Boss/Supervisor`), and any admin portal login except a superadmin. **Closed 2026-12-21:** the admin portal's HR Admin only |
+| P10 | High | **AI review closed (your decision, 2026-12-16):** Supervisors, HODs and role 2 get direct reports only; Superadmin, admin sessions and the CEO tier (`CEO`, `Boss`, `Boss/Supervisor`), as on the Team page, still see anyone. **Still open:** the performance page is open to anyone in the HR department or with role 3 or 4. **Performance page closed 2026-12-21:** HR Admin, Superadmin, CEO, and HOD for the own team |
 
 ### Functional bugs (port faithfully unless decided otherwise)
 
@@ -1400,8 +1431,8 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 | B4 | Unpaid-leave limit ignores `COMPLETED` leave, so it resets as leave ends | **Fixed in Laravel (your request, 2026-12-15):** finished (`COMPLETED`) leave now counts.
 | B5 | AL/MC/EL can exceed the balance; balances are read as integers (half days lost) | **Changed (module 19, 2026-12-16):** AL and MC larger than the remaining balance are refused; EL over the balance becomes Unpaid Leave.
 | B6 | `PENDING_CANCELLATION` has no screen or code that processes it |
-| B7 | Medical claim total ignores `AWAITING_PAYOUT`, so the RM300 limit can be exceeded. Performance time series and summary differ the same way |
-| B8 | A not-yet-approved advance can skip stage 1 by uploading a receipt; message says "Completed" |
+| B7 | Medical claim total ignores `AWAITING_PAYOUT`, so the RM300 limit can be exceeded. Performance time series and summary differ the same way. **Fixed 2026-12-21** |
+| B8 | A not-yet-approved advance can skip stage 1 by uploading a receipt; message says "Completed". **Fixed 2026-12-21** |
 | B9 | Approve with a missing `type` can act on a different record type with the same id. **Fixed 2026-12-16:** refused |
 | B10 | AL default 14 (dashboard, approval path) vs 18 (seeding). **Resolved in module 19:** 18 |
 | B11 | Dashboard payslip upload form does nothing |
@@ -1429,13 +1460,13 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 | B34 | Activity: nothing stops an end time before the start time or a report dated years away; ported as is |
 | B35 | Claims: the "incomplete cash advance" banner looks for the status `APPROVED_INCOMPLETE`, which no claim has, so it never shows. Ported as is |
 | B36 | Claims: the page loads only the 10 newest claims and has no page links, so older claims cannot be seen (`?page=2` works if typed). Ported as is |
-| B37 | Claims: editing changes the type and amount freely but never the tolls, purchase items or proposed date, so a mileage or purchase claim can end up with a total that differs from its lines. Ported as is |
-| B38 | Claims: nothing on the server requires a receipt (only the browser does), so claims without receipts can be submitted. Ported as is |
+| B37 | Claims: editing changes the type and amount freely but never the tolls, purchase items or proposed date, so a mileage or purchase claim can end up with a total that differs from its lines. Ported as is. **Fixed 2026-12-21** |
+| B38 | Claims: nothing on the server requires a receipt (only the browser does), so claims without receipts can be submitted. Ported as is. **Fixed 2026-12-21** |
 | B39 | Claims: the receipt dialogs say "max 5 MB" but the limit is 10 MB. Ported as is |
 | B40 | Claims: a receipt upload sends no notice or e-mail to the approver (Java sends none) |
 | B41 | Approvals: after a rejection the page says "Leave request approved successfully." (Java compares the action with "rejected" but the form sends "Reject"). Ported as is |
 | B42 | Approvals: approving or rejecting an activity writes the approver's user id into `amended_by_admin_id`, so every decided activity shows as "amended by admin" in the staff history (and B33 looks the name up in the wrong table). Ported as is |
-| B43 | Approvals: claims have no expiry check and the claim update is not in a transaction; any claim in `PENDING`, `PENDING_SV`, `APPROVED`, `INCOMPLETE` or `PENDING_VERIFICATION` can be rejected by posting its id, including an advance already approved at stage 1. Ported as is |
+| B43 | Approvals: claims have no expiry check and the claim update is not in a transaction; any claim in `PENDING`, `PENDING_SV`, `APPROVED`, `INCOMPLETE` or `PENDING_VERIFICATION` can be rejected by posting its id, including an advance already approved at stage 1. Ported as is. **Fixed 2026-12-21** |
 | B44 | Approvals: the leave "Working Days" column shows `total_days` cut to a whole number (half days show as 0 or the lower day), as in Java |
 | B25 | **Attendance:** in Java, when the browser denies or fails to get a location, the page fills in the office coordinates, so an "Office" clock-in passes the geofence from anywhere. **Changed in Laravel** (your decision): no clock-in in any mode without a detected location; Office still requires 50 m. The Java app still has the fallback |
 
@@ -1479,6 +1510,28 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 | Q13 | Uploads in `storage/app/private/uploads`, served behind login, no `storage:link` |
 | Q16, Q17 | Payout and approval rules are not changed (P1, P3). **Superseded on 2026-12-16**, see "Rules changed on 16 December 2026" |
 | Medium/Low | Fix S12, S13, S15, S16, S17, S19 and B2; keep S18 |
+
+### Registration approval, one CEO, and departments without a HOD (21 December 2026)
+
+Your answers to the open questions. These differ from Java on purpose.
+
+| Before | After |
+| --- | --- |
+| Registering e-mailed the activation code at once | The Superadmin approves first (User Management, or the dashboard). Only then is the code created and e-mailed, with a link to the activation form. "Resend Code" replaces the code. If the e-mail fails, the registration stays waiting |
+| The Enable button could switch on an account that was never activated | Refused until the user activates it with the code |
+| A code left on a disabled account could switch it back on | Disabling an account clears the code |
+| "Pending Activations" was always 0 (B65); the sidebar entry "Activations" said "Coming soon" | Counts registrations waiting for approval; the entry opens User Management, where they are listed first |
+| Any account in the Management department could be picked as the CEO; a Supervisor registering there got no manager, like a CEO | Only the CEO role counts, or a Supervisor in Management who reports to nobody. A second active CEO is refused |
+| A disabled or demoted HOD kept their staff, whose requests then waited for nobody | The staff report to the CEO. A new HOD takes them over |
+| Two HODs of one department could both be waiting and both activate | The second is stopped at approval and at activation |
+
+**How it is stored (no table change):** `users.activation_code` holds `PENDING` while the registration waits for approval, then the 6-digit code, then NULL. `account_status` stays `DISABLED` until activation. Only six digits are accepted as a code, so the word itself does not work.
+
+New files: `resources/views/admin/_approve-registration.blade.php`, `tests/Feature/RegistrationApprovalTest.php`. New route: `POST /admin/registrations/approve` (`admin.users.approve`). Not in Java.
+
+Checked: 234 automated tests pass. User Management, the admin dashboard and the activation form were looked at in Chrome; the whole flow was not clicked through by hand, and no real e-mail was sent.
+
+Not done: the data change that gives the CEO's account the CEO role (see `OPEN_BUGS_AND_FIX_PLAN.md`, "Answer to 1"), a domain check at login, a Reject button, and the package updates (B92, postponed by you).
 
 ## Open questions
 

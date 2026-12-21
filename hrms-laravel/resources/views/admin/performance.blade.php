@@ -1,5 +1,5 @@
 {{-- Replaces: hrms-java/HRMS/web/admin/performance_dashboard.jsp --}}
-@extends('layouts.admin')
+@extends($staffShell ? 'layouts.app' : 'layouts.admin')
 
 @push('head')
 <!-- Chart.js (lightweight charting library) -->

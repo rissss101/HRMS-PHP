@@ -81,7 +81,7 @@
                     </div>
                 </div>
                 <p class="text-3xl font-extrabold text-emerald-600 tracking-tight">{{ $pendingActivations }}</p>
-                <p class="text-xs text-gray-400 mt-1">Accounts awaiting activation</p>
+                <p class="text-xs text-gray-400 mt-1">Registrations awaiting approval</p>
             </div>
 
         </div><!-- /stats-grid -->
@@ -232,7 +232,7 @@
                         @foreach ($employees as $emp)
                         @php
                             $st = $emp->account_status !== null ? strtoupper($emp->account_status) : 'UNKNOWN';
-                            $statusClasses = match ($st) {
+                            $statusClasses = match ($emp->registration !== null ? 'PENDING' : $st) {
                                 'ENABLED' => 'bg-emerald-50 text-emerald-700 border border-emerald-200',
                                 'DISABLED' => 'bg-red-50 text-primary border border-red-200',
                                 'PENDING' => 'bg-amber-50 text-amber-700 border border-amber-200',
@@ -264,14 +264,16 @@
                             <td class="px-5 py-3.5">
                                 <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold {{ $statusClasses }}">
                                     <span class="w-1.5 h-1.5 rounded-full bg-current flex-shrink-0"></span>
-                                    {{ $st }}
+                                    {{ $emp->registration !== null ? str_replace('_', ' ', $emp->registration) : $st }}
                                 </span>
                             </td>
 
                             <td class="px-5 py-3.5">
                                 <div class="flex items-center gap-1.5">
                                     @if ($isSuperAdmin)
-                                        @if ($st !== 'ENABLED')
+                                        @if ($emp->registration !== null)
+                                        @include('admin._approve-registration', ['returnUrl' => route('admin.dashboard')])
+                                        @elseif ($st !== 'ENABLED')
                                         <form method="POST" action="{{ route('admin.users.status') }}" style="margin:0">
                                             @csrf
                                             <input type="hidden" name="userId" value="{{ $emp->id }}" />
