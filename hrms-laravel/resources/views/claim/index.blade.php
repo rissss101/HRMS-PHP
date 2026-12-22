@@ -1154,7 +1154,9 @@
         } else {
             field('input', 'tollName[]', line.name, 'flex-1 min-w-0').placeholder = 'Toll plaza name';
         }
-        var amount = field('input', isPurchase ? 'itemAmount[]' : 'tollAmount[]', Number(line.amount || 0).toFixed(2), 'edit-claim-line-amount w-24');
+        // A new line starts empty (B96): typing into a pre-filled "0.00" joined onto the zeros.
+        var amount = field('input', isPurchase ? 'itemAmount[]' : 'tollAmount[]', line.amount !== undefined ? Number(line.amount).toFixed(2) : '', 'edit-claim-line-amount w-24');
+        amount.placeholder = '0.00';
         amount.type = 'number';
         amount.min = '0';
         amount.step = '0.01';

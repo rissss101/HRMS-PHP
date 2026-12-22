@@ -31,7 +31,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
 
     private User $hr;      // HR 10035
 
-    private User $ceo;     // CEO 10034
+    private User $ceo;     // the one active CEO
 
     private SuperAdmin $ah; // HR Admin
 
@@ -48,7 +48,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
         $this->sv = User::findOrFail(10001);
         $this->fn = User::findOrFail(10011);
         $this->hr = User::where('email', 'test.hr@glosev.com')->firstOrFail();
-        $this->ceo = User::where('email', 'test.ceo@glosev.com')->firstOrFail();
+        $this->ceo = User::where('role_id', 6)->where('account_status', 'ENABLED')->firstOrFail();
         $this->ah = SuperAdmin::where('username', 'test_hradmin')->firstOrFail();
         $this->sa = SuperAdmin::where('username', 'superadmin')->firstOrFail();
         $this->mon = CarbonImmutable::create(2030, 3, 4); // a Monday
@@ -457,12 +457,16 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->as($this->st)->get('/approvals')->assertRedirect(route('dashboard', ['error' => 'Access denied. Supervisor or Management role required.']));
         });
         $this->row('8.5', function () {
-            $id = $this->leave($this->fn, ['leave_type' => 'UL']); // Finance staff has no manager: CEO level
+            $id = $this->leave($this->ceo, ['leave_type' => 'UL']);
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveCeoRequest', 'type' => 'leave', 'requestId' => (string) $id])
                 ->assertRedirectContains('success=');
             $this->assertSame('APPROVED', DB::table('leave_requests')->where('id', $id)->value('status'));
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveCeoRequest', 'type' => 'leave', 'requestId' => (string) $this->leave($this->st)])
                 ->assertRedirectContains('not%20a%20CEO');
+            // Finance has no HOD, so its staff report to the CEO.
+            $id = $this->leave($this->fn, ['leave_type' => 'UL']);
+            $this->as($this->ceo)->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $id])->assertRedirectContains('success=true');
+            $this->assertSame('APPROVED', DB::table('leave_requests')->where('id', $id)->value('status'));
         });
         $this->row('8.6', function () {
             $id = $this->leave($this->st, ['status' => 'APPROVED', 'start_date' => $this->day(21), 'end_date' => $this->day(21), 'total_days' => 1]);
@@ -521,9 +525,10 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $own = $this->leave($this->sv);
             $this->as($this->sv)->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $own])
                 ->assertRedirectContains('error=You%20cannot%20approve%20or%20reject%20your%20own%20application');
-            $this->as($this->ceo)->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $own])->assertRedirectContains('error=You%20can%20only');
+            $this->as($this->staff(['role_id' => 2]))->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $own])->assertRedirectContains('error=You%20can%20only');
+            $this->as($this->ceo)->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $own])->assertRedirectContains('success=true');
 
-            return 'self-approval refused; another manager refused (SV reports to user 8, not the test CEO)';
+            return 'self-approval refused; another manager refused; the CEO, manager of SV, approves';
         });
     }
 

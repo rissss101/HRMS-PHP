@@ -774,7 +774,7 @@ function buildPurchaseItemRow() {
         </div>
         <div class="col-span-3 relative">
             <span class="absolute left-sm top-1/2 -translate-y-1/2 font-body-md text-secondary text-[13px] font-semibold">RM</span>
-            <input type="number" name="itemAmount[]" min="0" step="0.01" value="0.00"
+            <input type="number" name="itemAmount[]" min="0" step="0.01" placeholder="0.00"
                    class="glosev-input pl-9 py-[8px] purchase-amount-input w-full"
                    oninput="updatePurchaseTotal()" required />
         </div>
@@ -859,10 +859,31 @@ function initUploadZones() {
 
         if (input) {
             input.addEventListener('change', () => {
-                if (input.files.length) updateUploadLabel(zone, input.files[0].name);
+                if (input.files.length) {
+                    updateUploadLabel(zone, input.files[0].name);
+                    showReceiptError(zone, false);
+                }
+            });
+            // The file box is hidden, so the browser blocks the form without saying why (B97).
+            input.addEventListener('invalid', () => {
+                showReceiptError(zone, true);
+                zone.scrollIntoView({ behavior: 'smooth', block: 'center' });
             });
         }
     });
+}
+
+function showReceiptError(zone, show) {
+    let msg = zone.parentElement.querySelector('.upload-zone-error');
+    if (!msg && show) {
+        msg = document.createElement('p');
+        msg.className = 'upload-zone-error text-error font-semibold text-[13px] mt-xs';
+        msg.setAttribute('role', 'alert');
+        msg.textContent = 'A receipt is required for this type of claim. Please attach a PDF, PNG, or JPG file.';
+        zone.insertAdjacentElement('afterend', msg);
+    }
+    if (msg) msg.classList.toggle('hidden', !show);
+    zone.style.borderColor = show ? '#b7131a' : '';
 }
 
 function updateUploadLabel(zone, filename) {

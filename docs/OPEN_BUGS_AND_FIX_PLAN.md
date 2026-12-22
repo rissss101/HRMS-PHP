@@ -2,7 +2,7 @@
 
 As of 21 December 2026, Laravel HRMS. IDs match `MIGRATION_PLAN.md`. Fixed items are not listed.
 
-**Where these come from:** almost all were copied from the Java system on purpose, so that behaviour stayed the same. They come from reading the code and from automated tests. Browser testing may find more.
+**Where these come from:** almost all were copied from the Java system on purpose, so that behaviour stayed the same. They come from reading the code, from automated tests and from the browser run of 21 December 2026.
 
 **Columns:** *Decide?* = **Yes** when the fix changes a rule or who can do something, so it needs your approval first. *Size*: S = one place, M = a few files, L = new screen or process.
 
@@ -24,16 +24,32 @@ Recommended order: 0 (quick), then 3 and 4. Each fix gets an automated test, is 
 
 ## Most critical bugs for real users
 
-What is still open and most likely to hurt staff who use the system daily, ranked by impact. The earlier ranks 1 to 8, 11 and 12 were closed on 21 December 2026.
+What is still open and most likely to hurt staff who use the system daily, ranked by impact. The earlier ranks 1 to 8, 11 and 12 were closed on 21 December 2026; B93 and B96 on 22 December 2026.
 
 | Rank | ID | Impact on real users | Why it is critical | Wave |
 | --- | --- | --- | --- | --- |
-| 1 | B92 | Outdated Symfony and Guzzle packages have known security holes; one lets a crafted upload point at any file on the server | This app takes uploads from every employee | 0 |
-| 2 | Roles | The CEO's own account still has the role Supervisor, and one Finance employee has no manager | That employee's requests go to HR Admin instead of the CEO; new HODs would report to the test CEO | See "Answer to 1" |
+| 1 | B98 | Mileage claims cannot be made on the live site until its address is added to the Google Maps key | The distance cannot be typed | New |
+| 2 | B92 | Outdated Symfony and Guzzle packages have known security holes; one lets a crafted upload point at any file on the server | This app takes uploads from every employee | 0 |
 | 3 | B6 | Leave cancellation requests have no screen | They stay `PENDING_CANCELLATION` and keep using leave balance forever | 3 |
 | 4 | B3 | A password-reset flag sends users to a missing page; no "forgot password" | Locked-out users cannot get back in without developer help | 3 |
 
-**Before go-live, at minimum:** all four.
+**Before go-live, at minimum:** all four, and the data change under "Answer to 1" on the live database.
+
+## Found in the browser run of 21 December 2026
+
+Details: `BROWSER_TEST_CHECKLIST.md`. *Origin*: **Conversion** = our Laravel version differs from Java; **Java** = the same in the old system; **Setup** = a setting, not code.
+
+| ID | Severity | Bug | Origin | Fix plan | Decide? | Size |
+| --- | --- | --- | --- | --- | --- | --- |
+| B93 | High | **Fixed 22 Dec.** Bulk payslip upload saves only the last ticked employee. The others get nothing | Conversion | Name the tick boxes `selectedEmployees[]` in the page and in `payroll.js` | No | S |
+| B98 | High | The Google Maps key accepts `localhost:8080` only, so mileage claims fail at `localhost:8000` and will fail on the live site | Setup | Add both addresses to the key in Google Cloud Console (yours to do) | No | S |
+| B96 | High | **Fixed 22 Dec (logic change).** The purchase item amount starts as `0.00`. Clicking in and typing adds to the zeros: 4.50 can become 0.0045 or 4500.00 | Java | Start empty with a `0.00` placeholder, also for new lines in the Edit claim window | Yes, approved | S |
+| B94 | Medium | **Fixed 22 Dec.** "Export to PDF" on Attendance never works | Conversion | Load the two PDF scripts, as the Java page does | No | S |
+| B97 | Medium | **Fixed 22 Dec (logic change).** A meal, purchase or medical claim without a receipt is blocked with no message | Java | Show "A receipt is required…" by the upload box | Yes, approved | S |
+| B101 | Medium | Holidays of other states count as non-working days, e.g. Good Friday and Harvest Festival, so leave on those days is not charged | Java | Remove them once a year in Manage Leave, or keep a list of states to ignore | Yes | S |
+| B95 | Low | **Fixed 22 Dec.** The welcome message after onboarding is not shown | Conversion | Show the message on the dashboard | No | S |
+| B99 | Low | On the attendance page the address lookup often runs before Google Maps has loaded, so "Location Verified (Maps API Offline)" is saved. Retry fixes it | Java | Wait for Maps before looking up the address | Yes | S |
+| B100 | Low | No screen changes an employee's role; only the server side exists | Java | Add a control to User Management, if wanted | Yes | S |
 
 ## Wave 1: access and permission risks (done)
 
@@ -82,7 +98,7 @@ Please execute wave 1 and wave 2 first, then help me figure below things out :
 
 | Question | Your answer | State |
 | --- | --- | --- |
-| Who is the CEO? | One person, the director: user ID 8 | Code done; **the data change below is waiting for your approval** |
+| Who is the CEO? | One person, the director: user ID 8 | Done |
 | HR staff and HR HOD | Same access for now: every HR employee can read all staff information, including the HR HOD's. The HR HOD approves the HR staff's requests. HR Admin keeps its current functions | Already worked this way; now covered by a test |
 | Department without a HOD | Its staff report to the CEO. A new HOD reports to the CEO and takes over the department | Done |
 
@@ -92,7 +108,7 @@ What the code does now:
 - When a HOD is disabled or gets another role, their staff report to the CEO. When a new HOD is activated, the staff move to that HOD.
 - The manager is worked out again at activation, because the department may have changed while the registration waited.
 
-**Data change, not run yet** (back up first; IDs are those of the development copy):
+**Data change, run on the development database on 21 December 2026** after a backup. Any other copy, such as the live database, needs it too (back up and check the IDs first):
 
 ```sql
 UPDATE users SET role_id = 6, manager_id = NULL WHERE id = 8;      -- the CEO gets the CEO role
@@ -213,7 +229,6 @@ In the code, one class would answer "is this person CEO, HOD, HR or Finance?", a
 - Should **clock-out** require a detected location, as clock-in now does?
 - Should statutory numbers have a format check on the server?
 - For B6: who approves a cancellation request?
-- Roles: may the four-line data change under "Answer to 1" be run?
 - Login: should it refuse other domains too? The CEO's own account is a gmail.com address, so it would be locked out until its e-mail changes.
 - Registration: should the Superadmin be able to reject one? If so, is the user told, and may they register again?
 

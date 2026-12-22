@@ -162,7 +162,7 @@
                                             <td class="px-5 py-3.5 text-center">
                                                 <input class="employee-checkbox w-4 h-4 text-primary rounded border-gray-300 focus:ring-primary cursor-pointer"
                                                        type="checkbox"
-                                                       name="selectedEmployees"
+                                                       name="selectedEmployees[]"
                                                        value="{{ $emp->id }}"
                                                        data-emp-id="{{ $emp->id }}" />
                                             </td>

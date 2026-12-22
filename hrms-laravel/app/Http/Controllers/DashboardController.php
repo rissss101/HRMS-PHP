@@ -36,8 +36,9 @@ class DashboardController extends Controller
         }
 
         $q = fn (string $k) => is_string($request->query($k)) ? $request->query($k) : null;
-        $err = $q('error');
-        $msg = $q('message');
+        // Java passed messages in the address; a flashed message (e.g. after onboarding) is shown too (B95).
+        $err = $q('error') ?? (is_string(session('error')) ? session('error') : null);
+        $msg = $q('message') ?? (is_string(session('message')) ? session('message') : null);
 
         return view('dashboard.index', [
             'pageTitle' => 'Dashboard',

@@ -148,7 +148,8 @@ function initPayrollFormValidation() {
     if (!form) return;
 
     form.addEventListener('submit', function (e) {
-        const checkedBoxes = document.querySelectorAll('input[name="selectedEmployees"]:checked');
+        // Named with [] so PHP receives every ticked employee (B93); Java read the repeated name as a list.
+        const checkedBoxes = document.querySelectorAll('input[name="selectedEmployees[]"]:checked');
 
         // Rule 1: Check if at least one employee is selected
         if (checkedBoxes.length === 0) {

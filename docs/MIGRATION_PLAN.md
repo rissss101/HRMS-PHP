@@ -1322,6 +1322,8 @@ Your remarks in `OPEN_BUGS_AND_FIX_PLAN.md`, Waves 1 and 2. These change who can
 | B86 | An admin login was analysed under an unrelated employee's ID | "Self-analysis needs a staff account. Please select an employee instead." |
 | B88 | Pending AL/MC requests held no balance | Pending days are taken off when a request is submitted or edited. The message says how many days await approval |
 | B89 | An admin amendment ignored the AL/MC balance | Refused when it does not fit, unless "Allow over balance" is ticked; that is written to `audit_logs` (`AMEND_OVER_BALANCE`). Shortening leave is never refused |
+| B96 (22 Dec) | A purchase item amount box started with `0.00` in it (Java too). Typing after clicking in joined onto the zeros: 4.50 became 0.0045 or 4500.00 | The box starts empty with a grey `0.00` placeholder, on the claim form and for a new line in the Edit claim window. Saved amounts still show as before |
+| B97 (22 Dec) | A meal, purchase or medical claim without a receipt was blocked by the browser with no message (Java too; the hidden file box cannot show the browser bubble) | "A receipt is required for this type of claim. Please attach a PDF, PNG, or JPG file." shows in red under the upload box, which gets a red border and scrolls into view. It goes away once a file is chosen. The server check (B38) is unchanged |
 
 **Conversion bug found and fixed:** the claim form sent all toll and item rows under one name (`tollName`, `itemAmount`, …). Java reads every value; PHP keeps only the last. From the browser, every Purchase claim was refused and Mileage claims lost their tolls. The names now end in `[]`. The earlier tests posted lists directly, so they did not notice.
 
@@ -1531,7 +1533,24 @@ New files: `resources/views/admin/_approve-registration.blade.php`, `tests/Featu
 
 Checked: 234 automated tests pass. User Management, the admin dashboard and the activation form were looked at in Chrome; the whole flow was not clicked through by hand, and no real e-mail was sent.
 
-Not done: the data change that gives the CEO's account the CEO role (see `OPEN_BUGS_AND_FIX_PLAN.md`, "Answer to 1"), a domain check at login, a Reject button, and the package updates (B92, postponed by you).
+Data changed in the development database on 21 December 2026, with your approval: user 8 has the CEO role, the test CEO account is disabled, and users 10011 and 10035 report to user 8 (SQL in `OPEN_BUGS_AND_FIX_PLAN.md`, "Answer to 1"). Any other copy of the database needs the same change.
+
+Not done: a domain check at login, a Reject button, and the package updates (B92, postponed by you).
+
+## Browser run of 21 December 2026
+
+The checklist was run in Chrome for every role on a copy of the database: 100 pass, 5 fail, 2 not run. New issues found: B93 to B101 (`OPEN_BUGS_AND_FIX_PLAN.md`). Three are conversion mistakes: B93 (bulk payslips), B94 (attendance PDF) and B95 (welcome message). The automated tests missed B93 because they sent a proper list instead of what the page sends. No application code was changed in the run itself.
+
+**Fixed on 22 December 2026 (your approval):**
+
+- **B93, conversion bug:** the tick boxes on Upload Payslips are named `selectedEmployees[]` (`resources/views/admin/upload-payslips.blade.php`, `public/assets/js/payroll.js`). Java read the repeated name as a list; PHP kept only the last one. The controller already expected a list.
+- **B94, conversion bug:** the attendance page loads jsPDF 2.5.1 and AutoTable 3.8.2 from cdnjs, as `attendance.jsp` does (`resources/views/attendance/index.blade.php`).
+- **B95, conversion bug:** the dashboard also shows a flashed `message` / `error`, so the onboarding welcome appears (`DashboardController`). A message in the address still wins, as in Java.
+- **B96 and B97:** differ from Java; see "Logic changed on request" (`public/assets/js/claim.js`, `resources/views/claim/index.blade.php`).
+
+New file: `tests/Feature/BrowserRunFixesTest.php` (B93 posts what the page now sends: three employees, three saved). No database change.
+
+Checked: 238 automated tests pass; all Blade views compile. Rows 3.3, 4.7, 7.2, 7.9 and 13.2 and a new Edit-claim line were rerun in Chrome on the copy and pass. `hrms_db_laravel` was checked afterwards: no rows created. B98 (Google Maps key) is still open and is yours to set.
 
 ## Open questions
 
