@@ -1,14 +1,19 @@
 {{-- New on request (2026-12-21), not in Java. Needs $emp (with ->registration) and $returnUrl. --}}
-<form method="POST" action="{{ route('admin.users.approve') }}" style="display:inline; margin:0">
+<form method="POST" action="{{ route('admin.users.approve') }}" class="inline m-0">
     @csrf
     <input type="hidden" name="userId" value="{{ $emp->id }}" />
     <input type="hidden" name="returnUrl" value="{{ $returnUrl }}" />
-    <button type="submit"
-            onclick="return confirm({{ \Illuminate\Support\Js::from(($emp->registration === 'CODE_SENT' ? 'Send a new activation code to ' : 'Approve the registration and send an activation code to ').$emp->email.'?') }});"
-            class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold
-                   bg-emerald-50 text-emerald-700 border border-emerald-200
-                   hover:bg-emerald-100 transition-colors cursor-pointer">
-        <span class="material-symbols-outlined icon-filled text-[12px]">{{ $emp->registration === 'CODE_SENT' ? 'mail' : 'check_circle' }}</span>
-        {{ $emp->registration === 'CODE_SENT' ? 'Resend Code' : 'Approve' }}
+    @if ($emp->registration === 'CODE_SENT')
+    <button type="submit" class="adm-btn adm-btn-sm adm-btn-secondary"
+            onclick="return confirm({{ \Illuminate\Support\Js::from('Send a new activation code to '.$emp->email.'? The old code stops working.') }});">
+        <span class="material-symbols-outlined text-[16px]">forward_to_inbox</span>
+        Resend Code
     </button>
+    @else
+    <button type="submit" class="adm-btn adm-btn-sm adm-btn-success"
+            onclick="return confirm({{ \Illuminate\Support\Js::from('Approve the registration and send an activation code to '.$emp->email.'?') }});">
+        <span class="material-symbols-outlined text-[16px]">check</span>
+        Approve
+    </button>
+    @endif
 </form>

@@ -18,10 +18,8 @@ use Throwable;
  */
 class ApprovalService
 {
-    /** Role names the CEO tier uses in the hierarchy filters. */
-    private const CEO_ROLES = "('CEO', 'Boss', 'CEO/Boss', 'Boss/Supervisor')";
 
-    public function __construct(private ApprovalNotifier $notifier) {}
+    public function __construct(private ApprovalNotifier $notifier, private ApproverRules $rules) {}
 
     // ── Pending lists ──────────────────────────────────────────────────────────
 
@@ -36,7 +34,8 @@ class ApprovalService
         } elseif (in_array(strtolower($role), ['ceo', 'boss', 'ceo/boss'], true)) {
             $query->where('r.name', 'HOD'); // B16: no role is named HOD, so this list is empty
         } elseif (in_array(strtolower($role), ['hr admin', 'hr_admin', 'hr'], true)) {
-            $query->whereRaw('(u.manager_id IS NULL OR u.role_id IN (SELECT id FROM roles WHERE name IN '.self::CEO_ROLES.') OR r.name IN '.self::CEO_ROLES.' OR u.role_id = 4)');
+            // Changed 22 Dec 2026 (stakeholders): only the CEO tier's own applications; staff with no supervisor go to the CEO.
+            $query->whereRaw($this->rules->hrDecidesSql());
         } else {
             return false;
         }
@@ -52,13 +51,27 @@ class ApprovalService
         return $this->applyRole($query, $role, $department, $exclude) ? $query->orderBy('lr.start_date')->get() : collect();
     }
 
+    /** The applications this person decides: their direct reports, and for the CEO also the staff with no supervisor (22 Dec 2026). */
+    private function forApprover(Builder $query, int $managerId): void
+    {
+        if ($managerId <= 0) {
+            return;
+        }
+        if (! $this->rules->decidesUnassigned($managerId)) {
+            $query->where('u.manager_id', $managerId);
+
+            return;
+        }
+        $query->leftJoin('roles as ar_role', 'u.role_id', '=', 'ar_role.id')
+            ->where('u.id', '<>', $managerId)
+            ->where(fn ($q) => $q->where('u.manager_id', $managerId)->orWhereRaw($this->rules->ceoDecidesSql('u', 'ar_role')));
+    }
+
     /** @return Collection<int, LeaveRequest> */
     public function pendingLeavesForManager(int $managerId): Collection
     {
         $query = $this->leaveQuery();
-        if ($managerId > 0) {
-            $query->where('u.manager_id', $managerId);
-        }
+        $this->forApprover($query, $managerId);
 
         return $query->orderBy('lr.start_date')->get();
     }
@@ -86,9 +99,7 @@ class ApprovalService
     public function pendingClaimsForManager(int $managerId): Collection
     {
         $query = $this->claimQuery();
-        if ($managerId > 0) {
-            $query->where('u.manager_id', $managerId);
-        }
+        $this->forApprover($query, $managerId);
 
         return $this->withDetails($query->orderBy('c.id')->get());
     }
@@ -124,9 +135,7 @@ class ApprovalService
     public function pendingActivitiesForManager(int $managerId): Collection
     {
         $query = $this->activityQuery();
-        if ($managerId > 0) {
-            $query->where('u.manager_id', $managerId);
-        }
+        $this->forApprover($query, $managerId);
 
         return $query->orderByDesc('ar.activity_date')->get();
     }
@@ -362,9 +371,9 @@ class ApprovalService
     }
 
     /**
-     * Changed on request (2026-12-16, P3): who may approve or reject a request. Null when allowed, otherwise the reason.
-     * Nobody decides their own application; a CEO-level applicant (no manager, or a CEO-tier role) is decided by HR Admin;
-     * everyone else only by their own manager (users.manager_id).
+     * Changed on request (2026-12-16, P3; 2026-12-22): who may approve or reject a request. Null when allowed, otherwise the reason.
+     * Nobody decides their own application; a CEO-tier applicant is decided by HR Admin; staff with no supervisor by the CEO;
+     * everyone else only by their own manager (users.manager_id). See ApproverRules.
      */
     public function refusal(?string $type, int $id, int $approverId, bool $hr): ?string
     {
@@ -387,13 +396,21 @@ class ApprovalService
         if ($this->isCeoApplication($type, $id)) {
             return $hr ? null : 'Only HR Admin can approve CEO applications.';
         }
+        if ((int) $row->manager_id <= 0) {
+            return $approverId > 0 && $this->rules->decidesUnassigned($approverId)
+                ? null
+                : 'Only the CEO can approve or reject applications of staff who have no supervisor.';
+        }
 
         return $approverId > 0 && (int) $row->manager_id === $approverId
             ? null
             : 'You can only approve or reject applications of staff who report to you.';
     }
 
-    /** Java isCeoApplication(type, id): the applicant has no manager, or is a CEO-tier role. A missing type checks all three tables. */
+    /**
+     * A CEO application, decided by HR Admin: the applicant is CEO tier (or the active CEO). A missing type checks all three tables.
+     * Java also counted every applicant with no manager; since 22 Dec 2026 those go to the CEO (ApproverRules).
+     */
     public function isCeoApplication(?string $type, int $id): bool
     {
         if ($id <= 0) {
@@ -413,19 +430,8 @@ class ApprovalService
             return false;
         }
 
-        $row = DB::selectOne(
-            "SELECT u.manager_id, u.role_id, r.name AS role_name FROM $table t JOIN users u ON t.user_id = u.id
-             LEFT JOIN roles r ON u.role_id = r.id WHERE t.id = ?",
-            [$id]
-        );
-        if ($row === null) {
-            return false;
-        }
+        $userId = DB::table($table)->where('id', $id)->value('user_id');
 
-        $managerNull = $row->manager_id === null || (int) $row->manager_id === 0;
-        $ceoRole = (int) $row->role_id === 4 || preg_match('/^(CEO|Boss|CEO\/Boss|Boss\/Supervisor)$/iD', (string) $row->role_name) === 1;
-
-        // Java's third term (manager-less Management/Supervisor) is already covered by the first two.
-        return $ceoRole || $managerNull;
+        return $userId !== null && $this->rules->hrDecides((int) $userId);
     }
 }

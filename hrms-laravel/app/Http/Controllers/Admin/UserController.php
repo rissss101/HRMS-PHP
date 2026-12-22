@@ -34,23 +34,96 @@ class UserController extends Controller
         $isSuperAdmin = $adminUser->isSuperadmin();
         $isHrAdmin = $adminUser->isHrAdmin();
 
-        // New registrations first, so the Superadmin finds them at the top of the list.
-        $employees = collect($this->admin->employees())->sortBy(fn ($e) => match ($e->registration) {
-            'AWAITING_APPROVAL' => 0, 'CODE_SENT' => 1, default => 2,
-        })->values()->all();
-        $count = fn (string $status) => count(array_filter($employees, fn ($e) => ($e->registration ?? $e->account_status) === $status));
+        $employees = $this->admin->employees();
+        $count = fn (string $status) => count(array_filter($employees, fn ($e) => ($e->registration === null ? $e->account_status : 'PENDING') === $status));
         $query = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : null;
 
         return view('admin.user-management', [
-            'pageTitle' => 'User Management',
+            'pageTitle' => $isSuperAdmin ? 'User Management' : 'Employee Directory',
             'activePage' => 'user_management',
             'isSuperAdmin' => $isSuperAdmin,
             'isHrAdmin' => $isHrAdmin,
             'empList' => $employees,
+            'departments' => collect($employees)->pluck('dept_name')->filter()->unique()->sort()->values()->all(),
             'totalEmp' => count($employees),
             'activeCount' => $count('ENABLED'),
             'inactiveCount' => $count('DISABLED'),
-            'pendingCount' => $count('AWAITING_APPROVAL'),
+            'pendingCount' => $count('PENDING'),
+            'awaitingCount' => count(array_filter($employees, fn ($e) => $e->registration === 'AWAITING_APPROVAL')),
+            'adminError' => $query('error'),
+            'adminSuccess' => $query('success'),
+        ]);
+    }
+
+    /**
+     * New on request (2026-12-22), not in Java: the "Reporting Structure" tab of User Management. Superadmin changes supervisors
+     * and roles; HR Admin sees it read-only. Messages are flashed so the address stays /admin/users/structure.
+     */
+    public function structure(AdminContext $admins, \App\Services\ReportingStructureService $structure): View|RedirectResponse
+    {
+        $adminUser = $admins->current();
+        if ($adminUser === null) {
+            return redirect()->route('dashboard', ['error' => 'Access denied. This page is for administrators only.']);
+        }
+        $people = $structure->people();
+        $order = fn (string $dept) => $dept === 'Management' ? '0' : ($dept === 'No department' ? '2' : '1'.$dept);
+        $groups = collect($people)->groupBy('department')->sortBy(fn ($rows, $dept) => $order((string) $dept))
+            ->map(fn ($rows) => $rows->sortBy(fn ($p) => [$p['ceoTier'] ? 0 : 1, $p['reports'] > 0 ? 0 : 1, $p['name']])->values());
+
+        return view('admin.reporting-structure', [
+            'pageTitle' => $adminUser->isSuperadmin() ? 'User Management' : 'Employee Directory',
+            'activePage' => 'user_management',
+            'isSuperAdmin' => $adminUser->isSuperadmin(),
+            'isHrAdmin' => $adminUser->isHrAdmin(),
+            'people' => $people,
+            'groups' => $groups,
+            'roles' => \Illuminate\Support\Facades\DB::table('roles')->orderBy('id')->get(['id', 'name']),
+            'ceoName' => collect($people)->firstWhere('id', app(\App\Services\ApproverRules::class)->ceoUserId())['name'] ?? null,
+            'adminError' => session('adminError'),
+            'adminSuccess' => session('adminSuccess'),
+        ]);
+    }
+
+    public function changeReporting(Request $request, AdminContext $admins, \App\Services\ReportingStructureService $structure): RedirectResponse
+    {
+        abort_unless($admins->current()?->isSuperadmin(), 403, 'Only Superadmin can change the reporting structure.');
+
+        $id = fn (string $key) => preg_match('/^\d+$/D', trim((string) $request->input($key))) === 1 ? (int) $request->input($key) : null;
+        $userId = $id('userId');
+        $roleId = $id('roleId');
+        $managerId = $id('managerId'); // empty: no supervisor
+        $shown = $id('shownManagerId');
+        $back = redirect()->route('admin.users.structure');
+
+        if ($userId === null || $roleId === null || (trim((string) $request->input('managerId')) !== '' && $managerId === null)) {
+            return $back->with('adminError', 'Missing or invalid details. Please try again.');
+        }
+        if (($refusal = $structure->refusal($userId, $managerId, $roleId)) !== null) {
+            return $back->with('adminError', $refusal);
+        }
+        [$type, $message] = $structure->change($userId, $managerId, $roleId, $shown);
+
+        return $back->with($type === 'error' ? 'adminError' : 'adminSuccess', $message);
+    }
+
+    /** New on request (2026-12-22), not in Java: the registrations waiting for approval or activation. Superadmin only, like the Approve button. */
+    public function activations(Request $request, AdminContext $admins): View|RedirectResponse
+    {
+        if ($admins->current() === null) {
+            return redirect()->route('dashboard', ['error' => 'Access denied. This page is for administrators only.']);
+        }
+        if (! $this->isSuperadmin($request, $admins)) {
+            return redirect()->route('admin.dashboard', ['error' => 'Only Superadmin can review new registrations.']);
+        }
+
+        $registrations = collect($this->admin->registrations());
+        $query = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : null;
+
+        return view('admin.activations', [
+            'pageTitle' => 'Account Activations',
+            'activePage' => 'activations',
+            'awaiting' => $registrations->where('registration', 'AWAITING_APPROVAL')->values(),
+            'codeSent' => $registrations->where('registration', 'CODE_SENT')->values(),
             'adminError' => $query('error'),
             'adminSuccess' => $query('success'),
         ]);
@@ -63,7 +136,7 @@ class UserController extends Controller
 
         $error = $registration->approve((int) $this->param($request, 'userId'));
 
-        return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), route('admin.users.index'),
+        return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), route('admin.activations'),
             $error === null ? 'success' : 'error',
             $error ?? 'Registration approved. The activation code was sent to the user\'s email.');
     }

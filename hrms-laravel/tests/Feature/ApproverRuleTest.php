@@ -71,10 +71,10 @@ class ApproverRuleTest extends LocalDatabaseTestCase
         $this->actingAs($this->admin('HR Admin'), 'admin');
 
         $this->post(route('admin.approvals.ceo.approve'), ['type' => 'leave', 'requestId' => (string) $ordinary])
-            ->assertRedirectContains('error=This%20is%20not%20a%20CEO%20application');
+            ->assertLandingContains('error=This%20is%20not%20a%20CEO%20application');
         $this->assertSame('PENDING', DB::table('leave_requests')->where('id', $ordinary)->value('status'));
 
-        $this->post(route('admin.approvals.ceo.approve'), ['type' => 'leave', 'requestId' => (string) $ceoLevel])->assertRedirectContains('success=');
+        $this->post(route('admin.approvals.ceo.approve'), ['type' => 'leave', 'requestId' => (string) $ceoLevel])->assertLandingContains('success=');
         $this->assertSame('APPROVED', DB::table('leave_requests')->where('id', $ceoLevel)->value('status'));
     }
 
@@ -99,8 +99,8 @@ class ApproverRuleTest extends LocalDatabaseTestCase
 
         $this->actingAs($this->admin('HR Admin'), 'admin')
             ->post(route('admin.approvals.attendance.approve'), ['attendance_log_id' => (string) $log])
-            ->assertRedirectContains('error=Only%20Superadmin');
+            ->assertLandingContains('error=Only%20Superadmin');
         $this->assertSame(1, (int) DB::table('attendance_logs')->where('id', $log)->value('correction_requested'));
-        $this->get(route('admin.approvals.index', ['category' => 'attendance', 'status' => 'ALL']))->assertSee('Superadmin only');
+        $this->followingRedirects()->get(route('admin.approvals.index', ['category' => 'attendance', 'status' => 'ALL']))->assertSee('Superadmin only');
     }
 }

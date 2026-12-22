@@ -169,6 +169,10 @@ class PayslipController extends Controller
         if (strcasecmp((string) $this->param($request, 'redirect'), 'dashboard') === 0) {
             return redirect()->route('admin.dashboard', [$ok ? 'adminSuccess' : 'adminError' => $text]);
         }
+        // The single-upload window moved to the Users page (2026-12-22); the result shows there.
+        if (strcasecmp((string) $this->param($request, 'redirect'), 'users') === 0) {
+            return redirect()->route('admin.users.index', [$ok ? 'success' : 'error' => $text]);
+        }
 
         return redirect()->route('admin.payslips.index', [$ok ? 'message' : 'error' => $text]);
     }

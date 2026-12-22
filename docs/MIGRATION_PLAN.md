@@ -462,7 +462,7 @@ Conventions for all modules:
 | `ApprovalController` (`/ApprovalController`) | GET | `ApprovalController@index` | `approvals.index` |
 | | POST `Approve`, `Reject` (`type` leave/claim/activity) | `@approve`, `@reject` | `approvals.approve`, `.reject` |
 | | POST `bulkApprove` / `ApproveBatch` | `@bulkApprove` | `approvals.bulkApprove` |
-| `admin/AdminApprovalsController` (`/admin/approvals`, `/admin/ceo-approvals`, `/admin/audit-amendments`, `/admin/audit`) | GET (`category`, `status`) | `Admin\ApprovalController@index` | `admin.approvals.index` |
+| `admin/AdminApprovalsController` (`/admin/approvals`, `/admin/ceo-approvals`, `/admin/audit-amendments`, `/admin/audit`) | GET (`category`, `status`; since 22 Dec kept in the session, and the browser is sent to `/admin/audit-amendments` (Superadmin) or `/admin/approvals` (HR Admin) with no query) | `Admin\ApprovalController@index` | `admin.approvals.index` |
 | | POST `approveCeoRequest`, `rejectCeoRequest` | `@approveCeo`, `@rejectCeo` | `admin.approvals.ceo.*` |
 | | POST `amendActivity`, `amendLeave`, `amendClaim`, `amendAttendance` | `@amend*` | `admin.approvals.amend.*` |
 | | POST `approveStatutory`, `rejectStatutory`, `approveBank`, `rejectBank` | `@approve*`, `@reject*` | `admin.approvals.statutory.*`, `.bank.*` |
@@ -488,7 +488,7 @@ Conventions for all modules:
 **Business rules**
 
 - Approver access: HR, superadmin, HOD/CEO/Boss/Supervisor or `role_id` 2. HR sees CEO applications; superadmin gets empty lists here; CEO/Boss see requests from users whose role name is `HOD`; others see direct reports (`manager_id`).
-- CEO application: applicant role 4/CEO or no manager. Only HR admin may approve it.
+- CEO application: applicant role 4/CEO or no manager. Only HR admin may approve it. **Changed 22 Dec 2026 (stakeholders):** only the CEO tier is a CEO application; staff with no manager are decided by the CEO. See "Who decides, and the Reporting Structure tab".
 - **The POST does not check that the approver manages the applicant** (S3). Bulk approve skips expired and, for non-HR, CEO applications.
 - Leave: only `PENDING`/`PENDING_VERIFICATION`; past end date → `EXPIRED`; on approval ensure the balance row, add `total_days` to `total_used`, notify `LEAVE_APPROVED/REJECTED` and email (`dao/ApprovalDAO.java:262`).
 - Claim: flow as module 7 (`:680`). Approving an already `APPROVED` advance moves it to `AWAITING_PAYOUT` even without a receipt.
@@ -596,7 +596,8 @@ Conventions for all modules:
 | | POST `setEmployeeRole` / `promoteToHod` | `@setRole` | `admin.users.role` |
 | | POST `approveCeoRequest` / `rejectCeoRequest` | module 8 methods | module 8 |
 | `admin/ToggleUserStatusServlet` (`/ToggleUserStatusServlet`, `/admin/toggle-user-status` and variants) | GET and POST | `Admin\UserController@toggle` | `admin.users.toggle` |
-| `admin/user-management.jsp` (no servlet) | GET | `Admin\UserController@index` | `admin.users.index` |
+| `admin/user-management.jsp` (no servlet) | GET | `Admin\UserController@index` | `admin.users.index`, at `/admin/users` since 2026-12-22 (the `.jsp` addresses forward there) |
+| (new, 2026-12-22) | GET | `Admin\UserController@activations` | `admin.activations`, at `/admin/activations` |
 | `api/StaffByDeptController` (`/api/staffByDept`, `/api/admin/staffByDept`) | GET `action=departments` or `departmentId` | `Api\StaffByDeptController@index` | `api.staffByDept` |
 
 **DAO / models → Eloquent**
@@ -610,7 +611,8 @@ Conventions for all modules:
 | JSP | Rendered by | Blade view |
 | --- | --- | --- |
 | `admin/dashboard.jsp` | `AdminDashboardController` | `admin/dashboard` |
-| `admin/user-management.jsp` (`user-management.jsp` forwards) | direct | `admin/user-management` |
+| `admin/user-management.jsp` (`user-management.jsp` forwards) | direct | `admin/user-management` (also holds the staff table of `admin/dashboard.jsp` since 2026-12-22) |
+| (new, 2026-12-22) | `UserController@activations` | `admin/activations` |
 
 **JS / AJAX:** inline only; form posts.
 
@@ -1522,7 +1524,7 @@ Your answers to the open questions. These differ from Java on purpose.
 | Registering e-mailed the activation code at once | The Superadmin approves first (User Management, or the dashboard). Only then is the code created and e-mailed, with a link to the activation form. "Resend Code" replaces the code. If the e-mail fails, the registration stays waiting |
 | The Enable button could switch on an account that was never activated | Refused until the user activates it with the code |
 | A code left on a disabled account could switch it back on | Disabling an account clears the code |
-| "Pending Activations" was always 0 (B65); the sidebar entry "Activations" said "Coming soon" | Counts registrations waiting for approval; the entry opens User Management, where they are listed first |
+| "Pending Activations" was always 0 (B65); the sidebar entry "Activations" said "Coming soon" | Counts registrations waiting for approval; the entry opens its own Activations page (since 2026-12-22; first it opened User Management) |
 | Any account in the Management department could be picked as the CEO; a Supervisor registering there got no manager, like a CEO | Only the CEO role counts, or a Supervisor in Management who reports to nobody. A second active CEO is refused |
 | A disabled or demoted HOD kept their staff, whose requests then waited for nobody | The staff report to the CEO. A new HOD takes them over |
 | Two HODs of one department could both be waiting and both activate | The second is stopped at approval and at activation |
@@ -1551,6 +1553,71 @@ The checklist was run in Chrome for every role on a copy of the database: 100 pa
 New file: `tests/Feature/BrowserRunFixesTest.php` (B93 posts what the page now sends: three employees, three saved). No database change.
 
 Checked: 238 automated tests pass; all Blade views compile. Rows 3.3, 4.7, 7.2, 7.9 and 13.2 and a new Edit-claim line were rerun in Chrome on the copy and pass. `hrms_db_laravel` was checked afterwards: no rows created. B98 (Google Maps key) is still open and is yours to set.
+
+## Admin portal tidied on request (22 December 2026)
+
+You asked for an Activations page of its own, addresses without `.jsp`, and a tidier, less confusing admin portal. You chose clean addresses, a new frame for every admin page, and three rebuilt pages (Dashboard, User Management, Activations). For these pages this knowingly departs from rule 6 (same HTML as Java).
+
+**What was confusing:** the menu item "User Management" opened the Dashboard, which had its own full staff table. The real User Management page was only reachable through "Activations", so that item never lit up, and its address ended in `.jsp`.
+
+| Area | Before | After |
+| --- | --- | --- |
+| Addresses | `/admin/user-management.jsp` | `/admin/users` and `/admin/activations`. `/admin/user-management.jsp` and `/user-management.jsp` forward to `/admin/users`. The other old `.jsp` addresses still work as before |
+| Menu (both admins) | Flat list; User Management and Employee Directory opened the Dashboard; Activations opened User Management | Grouped (Overview, People, Records or HR Operations, Reports). Each item opens its own page and lights up there. "Summary" is now "Performance Summary" |
+| Top bar | Page title, a ticking clock, a "System Online" label | Breadcrumb (portal, then page), the date, the signed-in admin. Each page carries its own title |
+| Dashboard | Counts, one info card, and the full staff table with status buttons and the single payslip upload | Counts that link to their pages (total, active, disabled, and pending activations or CEO approvals), a "Needs your attention" panel (Superadmin: the five newest registrations with Approve; HR Admin: the CEO queue) and shortcuts. No staff table |
+| User Management / Employee Directory | A second staff table, registrations listed first | The one staff table: tabs All, Active, Disabled, Pending registration; a department filter; search. Superadmin: Enable or Disable, and a Review link to Activations for pending people. HR Admin: read-only, plus the single payslip upload (moved from the Dashboard) |
+| Activations (new) | None | Superadmin only (HR Admin goes back to the Dashboard: "Only Superadmin can review new registrations."). Two lists: waiting for approval (Approve) and approved but not activated (Resend Code), with phone, department, role, employment type and registration date. Approving from here returns here |
+| Status buttons | "Deactivate" and "Suspend" were two buttons that both store `DISABLED` (the column has two values) | One "Disable" button. Nothing that could be done before is lost |
+| B102 (Java bug, fixed in passing) | The single payslip upload from the Dashboard sent `?adminSuccess=` / `?adminError=`, but the Dashboard read `?success=` / `?error=`, so its result message never showed | The upload, now on the Users page, returns there with its message; the Dashboard also reads the old names |
+
+Not changed: who may do what, the status rules, the approval and activation rules, and the five other admin pages (Approvals, History, Performance, Manage Leave, Upload Payslips), which only got the new frame.
+
+New files: `resources/views/admin/activations.blade.php`, `resources/views/admin/partials/payslip-modal.blade.php`, `resources/views/partials/admin/toast.blade.php`, `resources/views/components/admin/page-header.blade.php`, `tests/Feature/AdminTidyTest.php`. New method: `AdminService::registrations()`. No database change.
+
+Checked: 244 automated tests pass (six older tests now check the new wording and addresses); all Blade views compile. Both admin roles were clicked through in Chrome on a throw-away database with made-up people, deleted afterwards: filters, Enable and Disable, Review then Approve, the old address, the single payslip upload, every menu item, and a phone-sized screen.
+
+## Admin portal, second round (22 December 2026)
+
+Asked for before committing the tidy-up above. Again a knowing departure from rule 6 for the pages named.
+
+| Request | What changed |
+| --- | --- |
+| 1. The Audit & Amendments address listed the action | Java put the filter and the result message in the address (`/admin/approvals?category=leaves&status=APPROVED&success=Approved%20Leave%20%2312…`). Now the browser only ever shows the page name: `/admin/audit-amendments` for the Superadmin, `/admin/approvals` for the HR Admin. The approval and amendment actions keep the category and status in the session and flash the message (`adminError` / `adminSuccess`). Old links that still carry `?category=&status=` (bookmarks, the e-mail "View Pending Transfers" link, the staff attendance page's link) keep working: the filter is remembered and the browser is sent to the clean address. The other addresses of the page (`/admin/audit`, `/admin/ceo-approvals`, and `/admin/approvals` for the Superadmin) forward the same way. A message typed into the address (`?success=…`, `?error=…`) is no longer shown, so nobody can send an admin a link with a fake "approved" message. The status filter now keeps the tab that is open, and the chosen tab and status stay after a reload |
+| 2. Purple on the audit page; Users and Activations looked dull | Audit page: the selected tab, the section icons, the empty states and the "Superadmin Audit Active" tag are red like Manage Leave, Global History and Performance; "Pending Review" is amber like elsewhere; claim, leave and activity types are gray uppercase tags; the selected status filter is solid red. Users, Activations and the Dashboard: a red icon beside an extrabold title, uppercase section headings with red icons, uppercase table headers and badges, bold names, figure cards like Performance's (on Users they are also the status filter), red primary buttons. One set of shared styles in `layouts/admin.blade.php` |
+| 3. Logo | The top-left of every admin page shows the Glosev logo, the same file and size as the staff sidebar (`assets/img/Glosev-logo.png`), linking to the Dashboard. The portal name stays in the top bar's breadcrumb. On a phone the menu's close button slightly overlaps the end of the logo, as it does on the staff side |
+| 4. Bar chart on Performance Summary | A bar chart under the line chart that shows at a glance who is highest. X-axis: the ticked employees; Y-axis: each one's total for the whole filtered period (e.g. Quarterly + Claims: total RM claimed in that quarter), highest first, with a "Highest: …" tag (every name when tied). Works for every category. The total is the one the server already sends per person (`datasets[].total`, the line chart's points added up before rounding); for every category and period tried on the local data it equals the person's figure in the table below. One known 0.1-hour gap on overtime between the charts and the table was already there (rounding). Each person keeps their line-chart colour. Two people with the same name get their department on a second line, and their ID too if that is also the same. Counted categories step in whole numbers. It hides and shows with the line chart. The PDF export still holds the line chart only. The empty-selection message now ends "to display the charts." (Java: "to display lines.") |
+
+Not changed: who may do what, every approval and amendment rule, every message text apart from the one above.
+
+Files: `Admin/ApprovalController.php` (`cleanPath()`, `landing()`, `remember()`; every redirect back to the page goes through `landing()`), `admin/approvals/index.blade.php`, `admin/performance.blade.php`, `admin/user-management.blade.php`, `admin/activations.blade.php`, `admin/dashboard.blade.php`, `layouts/admin.blade.php`, `partials/admin/sidebar.blade.php`, `components/admin/page-header.blade.php`. Tests: `LocalDatabaseTestCase` gains `assertLanding()` and `assertLandingContains()`, which read the session and the flashed message where the old tests read the address; new tests for the clean address, the logo and the bar chart. No database change.
+
+Checked: 247 automated tests pass; all Blade views compile. In Chrome on a throw-away copy with made-up data: old addresses with a filter land on the clean one with the right tab; a typed `?success=` is not shown; tab then status keeps the tab; both admin roles' pages; the bar chart has exactly the line chart's people, numbers and colours before and after changing the filters, and both clear together when no staff are ticked.
+
+## Who decides, and the Reporting Structure tab (22 December 2026)
+
+Asked for by you, following the stakeholders' requirement. A knowing change of a Java business rule.
+
+**The rule.** Java treated every applicant with no supervisor as a "CEO application", decided by the HR Admin. Now:
+
+| Applicant | Who approves or rejects their leave, claims and trips | Before |
+| --- | --- | --- |
+| The CEO tier (role CEO, Boss, CEO/Boss, Boss/Supervisor or role 4), and the active CEO | HR Admin | Same |
+| Has a supervisor (`users.manager_id`) | That supervisor | Same |
+| No supervisor | **The CEO** | HR Admin |
+
+The rule lives in one place, `app/Services/ApproverRules.php`, and everything that needs it reads it from there: the CEO's approval queue (now also lists the staff with no supervisor), the HR Admin's CEO queue and its Dashboard count (the CEO tier only), the "who may decide" check (`ApprovalService::refusal`, new message "Only the CEO can approve or reject applications of staff who have no supervisor."), `isCeoApplication`, who may open attached receipts and MC slips, the "Action Required" e-mails (`RecipientResolver::approverEmail`) and the in-app MC-slip notice. Java's e-mail step "the department's supervisor" was dropped: that person could not decide the request. Requests already waiting follow the rule at once, because every check reads the current supervisor.
+
+**The Reporting Structure tab.** User Management now has two tabs at the top: Accounts (`/admin/users`, as before) and Reporting Structure (`/admin/users/structure`). Layout: four filter cards at the top (All staff, Has a supervisor, No supervisor, Needs attention, each with its count), then one table with fixed column widths so every column lines up: Staff, Role, Reports to (with the chain above), Decided by (with the reason and any waiting requests), Team, Status, Action. Departments are header rows inside the table, Management first and "No department" last. The Status column shows the warning tags (reporting loop, supervisor not found, supervisor disabled, supervisor in another department), "Disabled", or a green "OK". Above the table: search, department and "Show disabled accounts". It fits without sideways scrolling from about 1280 px wide; on a phone the table scrolls inside its own box.
+
+- **Superadmin**: "Change" opens a dialog to set the role and who they report to (or nobody, so the CEO decides). Before saving it says what will happen, e.g. "2 waiting requests move from Aina Rahman to Daniel Lee". Refused: reporting to yourself, to someone who reports to you (no loops; such people are not even offered), to a disabled account; a second CEO ("There is already an active CEO. The company has only one."). The address stays clean; the result is a flashed message.
+- **Role changes** go through `AdminService::setRole` (Java `AdminDAO.setEmployeeRole`), so its side effects still happen: a new head of department gets the department's staff under them and the CEO as their supervisor; a head of department who loses the role hands their people to the department's other head or the CEO. The supervisor is only written when you changed that field, so these side effects are not undone by an untouched field. This closes B100.
+- **HR Admin**: the same tab, read-only (no Change button; the save is refused with 403).
+- Not stored: who changed what. There is no audit table for it, and none was added.
+
+Files: `app/Services/ApproverRules.php`, `app/Services/ReportingStructureService.php`, `resources/views/admin/reporting-structure.blade.php`, `resources/views/admin/partials/users-switch.blade.php` (new); `UserController` (`structure`, `changeReporting`), `routes/web.php`, `ApprovalService`, `AdminApprovalService`, `FileAccessService`, `RecipientResolver`, `LeaveNotifier`, `admin/user-management.blade.php` (changed). No database change.
+
+Tests: `tests/Feature/ReportingStructureTest.php` (7). Three older tests used "a staff member with no supervisor" as their CEO; they now use a CEO-tier person, and the e-mail test checks all three routes. 255 tests pass. In Chrome on a throw-away copy with made-up people (deleted afterwards): the CEO's queue held a no-supervisor employee's two waiting leaves; after "Change" put her under a head of department, both moved to that person's queue and left the CEO's; the dialog's preview said so beforehand; loops and disabled people are not offered; HR Admin has no Change button; phone size. After the tidy-up (same day): columns checked to line up with their headings at 1440 and 1280 px, the filter cards, search and empty message work, no script errors.
 
 ## Open questions
 

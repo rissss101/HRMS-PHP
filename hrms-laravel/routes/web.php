@@ -96,8 +96,13 @@ Route::middleware('auth:web,admin')->controller(\App\Http\Controllers\TeamContro
 });
 
 // Module 12: user management page (admin portal only, checked inside: P5) and the status toggle (Superadmin only, checked inside).
-Route::middleware('auth:web,admin')->get('/admin/user-management.jsp', [\App\Http\Controllers\Admin\UserController::class, 'index'])->name('admin.users.index');
-Route::middleware('auth:web,admin')->get('/user-management.jsp', [\App\Http\Controllers\Admin\UserController::class, 'index']);
+// Clean addresses on request (2026-12-22); the Java .jsp addresses forward to them so old links keep working.
+Route::middleware('auth:web,admin')->get('/admin/users', [\App\Http\Controllers\Admin\UserController::class, 'index'])->name('admin.users.index');
+Route::middleware('auth:web,admin')->get('/admin/users/structure', [\App\Http\Controllers\Admin\UserController::class, 'structure'])->name('admin.users.structure');
+Route::middleware('auth:web,admin')->post('/admin/users/structure', [\App\Http\Controllers\Admin\UserController::class, 'changeReporting'])->name('admin.users.structure.update');
+Route::middleware('auth:web,admin')->get('/admin/activations', [\App\Http\Controllers\Admin\UserController::class, 'activations'])->name('admin.activations');
+Route::redirect('/admin/user-management.jsp', '/admin/users');
+Route::redirect('/user-management.jsp', '/admin/users');
 foreach (['/ToggleUserStatusServlet', '/admin/toggle-user-status', '/admin/toggleUserStatus', '/ToggleUserStatus'] as $i => $uri) {
     $route = Route::post($uri, [\App\Http\Controllers\Admin\UserController::class, 'toggle']);
     if ($i === 0) {

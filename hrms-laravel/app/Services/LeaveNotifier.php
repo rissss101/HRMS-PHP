@@ -121,9 +121,10 @@ class LeaveNotifier
                 'Please log into the Glosev HRMS portal to verify the attached medical certificate and finalize approval.'
             );
 
-            if ($managerId !== null) {
+            $approverId = $managerId ?? app(ApproverRules::class)->approverUserId((int) $user->id); // the CEO when there is no supervisor
+            if ($approverId !== null) {
                 $this->notifications->create(
-                    $managerId,
+                    $approverId,
                     'MC_SLIP_UPLOADED',
                     'MC Slip Uploaded for Review',
                     "$name has uploaded an MC slip for Medical Leave$period. Ready for your review."

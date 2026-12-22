@@ -1,4 +1,4 @@
-{{-- Replaces: hrms-java/HRMS/web/admin/components/sidebar.jsp --}}
+{{-- Replaces: hrms-java/HRMS/web/admin/components/sidebar.jsp. Tidied on request (2026-12-22): grouped menu, every item highlights its own page. --}}
 @php
     $adminUser = app(\App\Services\AdminContext::class)->current();
     $adminUsername = $adminUser?->username ?? 'Admin';
@@ -12,17 +12,47 @@
     $pendingActivations = $pendingActivations ?? app(\App\Services\AdminService::class)->pendingActivations();
     // CEO pending counts are passed in by the approvals page (module 8b).
     $totalCeoPending = $isSuperAdmin ? 0 : ($totalCeoPending ?? 0);
+
+    // [id, href, icon, label, pages that light it up, badge, badge colour]
+    $groups = $isSuperAdmin ? [
+        'Overview' => [
+            ['nav-dashboard', route('admin.dashboard'), 'space_dashboard', 'Dashboard', ['dashboard'], null, null],
+        ],
+        'People' => [
+            ['nav-user-management', route('admin.users.index'), 'group', 'User Management', ['user_management', 'employees'], $totalEmployees, 'bg-gray-200 text-gray-700'],
+            ['nav-activations', route('admin.activations'), 'how_to_reg', 'Activations', ['activations'], $pendingActivations ?: null, 'bg-amber-100 text-amber-800'],
+        ],
+        'Records' => [
+            ['nav-audit-amendments', url('/admin/audit-amendments'), 'edit_note', 'Audit & Amendments', ['approvals', 'amendments'], null, null],
+            ['nav-manage-leave', route('admin.leave.manage'), 'event_available', 'Manage Leave', ['manage_leave'], null, null],
+        ],
+        'Reports' => [
+            ['nav-global-history', url('/superadmin/history'), 'history', 'Global History & Reports', ['history'], null, null],
+            ['nav-performance', url('/admin/performance'), 'monitoring', 'Performance Summary', ['performance'], null, null],
+        ],
+    ] : [
+        'Overview' => [
+            ['nav-dashboard', route('admin.dashboard'), 'space_dashboard', 'Dashboard', ['dashboard'], null, null],
+        ],
+        'People' => [
+            ['nav-employees', route('admin.users.index'), 'group', 'Employee Directory', ['user_management', 'employees'], $totalEmployees, 'bg-gray-200 text-gray-700'],
+        ],
+        'HR Operations' => [
+            ['nav-upload-payslips', url('/UploadPayslips'), 'upload_file', 'Upload Payslips', ['upload_payslips'], null, null],
+            ['nav-ceo-approvals', url('/admin/approvals'), 'verified_user', 'Executive Approvals', ['approvals'], $totalCeoPending ?: null, 'bg-amber-100 text-amber-800'],
+        ],
+        'Reports' => [
+            ['nav-performance', url('/admin/performance'), 'monitoring', 'Performance Summary', ['performance'], null, null],
+        ],
+    ];
+    $initials = strtoupper(mb_substr(preg_replace('/[^A-Za-z]/', '', $adminUsername) ?: 'A', 0, 2));
 @endphp
 <style>
-    .w-sidebar { width: 260px; min-width: 260px; }
-    .nav-active { border-left: 3px solid #b7131a; }
-    .nav-inactive { border-left: 3px solid transparent; }
-    .nav-badge { font-size: 10px; font-weight: 700; min-width: 18px; line-height: 1; }
     /* Phones: the sidebar slides in over the page (opened by the menu button, see assets/js/mobile-nav.js) */
     @media (max-width: 767px) {
         #sidebar.admin-sidebar {
             position: fixed; top: 0; left: 0; bottom: 0; z-index: 40;
-            width: 260px; max-width: 85vw; min-width: 0;
+            width: 256px; max-width: 85vw; min-width: 0;
             transform: translateX(-100%);
             transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
         }
@@ -30,146 +60,56 @@
     }
 </style>
 
-<!-- ═══════════════════════════════════════════════════════════════════════════
-     ADMIN SIDEBAR
-═══════════════════════════════════════════════════════════════════════════ -->
-<aside id="sidebar" class="admin-sidebar w-sidebar flex-shrink-0 bg-gray-50 border-r border-gray-200 flex flex-col h-full overflow-y-auto"
+<aside id="sidebar" class="admin-sidebar w-sidebar flex-shrink-0 bg-white border-r border-gray-200 flex flex-col h-full overflow-y-auto"
        role="navigation" aria-label="Admin Navigation">
 
     <!-- Brand -->
-    <div class="flex items-center gap-3 px-5 py-4 border-b border-gray-200 h-16 shrink-0">
-        <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center flex-shrink-0 shadow-sm">
-            <span class="material-symbols-outlined icon-filled text-white text-lg">admin_panel_settings</span>
-        </div>
-        <div>
-            <p class="text-sm font-bold text-gray-900 leading-tight">Glosev HRMS</p>
-            <p class="text-xs text-gray-400 mt-0.5">{{ $isSuperAdmin ? "Superadmin Console" : "HR Admin Portal" }}</p>
-        </div>
+    {{-- Same logo and sizing as the staff sidebar (partials/sidebar.blade.php); the portal name is in the top bar. --}}
+    <div class="flex items-center px-5 h-16 border-b border-gray-200 shrink-0 overflow-hidden">
+        <a href="{{ route('admin.dashboard') }}" class="flex items-center focus:outline-none" title="Dashboard" id="adminBrandLogo">
+            <img src="{{ asset('assets/img/Glosev-logo.png') }}" alt="Glosev HRMS Logo"
+                 class="h-10 w-auto object-contain transform scale-[4] origin-left -translate-x-4 drop-shadow-md" />
+        </a>
     </div>
 
     <!-- Navigation -->
-    <nav class="flex-1 px-3 py-4 flex flex-col gap-0.5">
-
-        <!-- Section: Overview -->
-        <p class="text-xs font-semibold text-gray-400 uppercase tracking-widest px-3 pb-1.5 pt-1">Overview</p>
-
-        <a href="{{ url('/') }}/admin/dashboard"
-           id="nav-dashboard"
-           class="{{ $activePage === 'dashboard' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'dashboard' ? "icon-filled text-primary" : "" }} text-[18px]">dashboard</span>
-            Dashboard
-        </a>
-
-        <!-- Section: Management -->
-        <p class="text-xs font-semibold text-gray-400 uppercase tracking-widest px-3 pb-1.5 pt-4">{{ $isSuperAdmin ? "System Governance" : "HR Operations" }}</p>
-
-        @if ($isSuperAdmin)
-        <!-- Superadmin: User Management (with Enable/Disable controls) -->
-        <a href="{{ url('/') }}/admin/dashboard"
-           id="nav-user-management"
-           class="{{ $activePage === 'user_management' || $activePage === 'employees' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'user_management' || $activePage === 'employees' ? "icon-filled text-primary" : "" }} text-[18px]">manage_accounts</span>
-            User Management
-            <span class="nav-badge ml-auto bg-primary text-white px-2 py-0.5 rounded-full">{{ $totalEmployees }}</span>
-        </a>
-
-        <!-- Superadmin: Audit & Amendments (correction tools) -->
-        <a href="{{ url('/') }}/admin/approvals?category=attendance&status=ALL"
-           id="nav-audit-amendments"
-           class="{{ $activePage === 'approvals' || $activePage === 'amendments' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'approvals' || $activePage === 'amendments' ? "icon-filled text-primary" : "" }} text-[18px]">edit_note</span>
-            Audit &amp; Amendments
-        </a>
-
-        <!-- Superadmin: Manage Leave (public holidays) -->
-        <a href="{{ route('admin.leave.manage') }}"
-           id="nav-manage-leave"
-           class="{{ $activePage === 'manage_leave' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'manage_leave' ? "icon-filled text-primary" : "" }} text-[18px]">event_available</span>
-            Manage Leave
-        </a>
-
-        <!-- Superadmin: Global History & PDF Reports -->
-        <a href="{{ url('/') }}/superadmin/history"
-           id="nav-global-history"
-           class="{{ $activePage === 'history' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'history' ? "icon-filled text-primary" : "" }} text-[18px]">history</span>
-            Global History &amp; Reports
-        </a>
-
-        <!-- Superadmin: new registrations to approve (listed first on the user management page) -->
-        <a href="{{ route('admin.users.index') }}" id="nav-activations"
-           class="nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline">
-            <span class="material-symbols-outlined text-[18px]">how_to_reg</span>
-            Activations
-            @if ($pendingActivations > 0)
-            <span class="nav-badge ml-auto bg-amber-400 text-white px-2 py-0.5 rounded-full">{{ $pendingActivations }}</span>
-            @endif
-        </a>
-        @else
-        <!-- HR Admin: View-only Employee Directory -->
-        <a href="{{ url('/') }}/admin/dashboard"
-           id="nav-employees"
-           class="{{ $activePage === 'employees' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'employees' ? "icon-filled text-primary" : "" }} text-[18px]">people</span>
-            Employee Directory
-            <span class="nav-badge ml-auto bg-primary text-white px-2 py-0.5 rounded-full">{{ $totalEmployees }}</span>
-        </a>
-
-        <!-- HR Admin: Upload Payslips -->
-        <a href="{{ url('/') }}/UploadPayslips"
-           id="nav-upload-payslips"
-           class="{{ $activePage === 'upload_payslips' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'upload_payslips' ? "icon-filled text-primary" : "" }} text-[18px]">upload_file</span>
-            Upload Payslips
-        </a>
-
-        <!-- HR Admin: Executive Approvals (CEO requests) -->
-        <a href="{{ url('/') }}/admin/approvals"
-           id="nav-ceo-approvals"
-           class="{{ $activePage === 'approvals' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'approvals' ? "icon-filled text-primary" : "" }} text-[18px]">verified_user</span>
-            Executive Approvals
-            @if ($totalCeoPending > 0)
-            <span class="nav-badge ml-auto bg-amber-500 text-white px-2 py-0.5 rounded-full">{{ $totalCeoPending }}</span>
-            @endif
-        </a>
-        @endif
-        
-        <!-- Section: Analytics (HR Admin & Superadmin) -->
-        <p class="text-xs font-semibold text-gray-400 uppercase tracking-widest px-3 pb-1.5 pt-4">Analytics</p>
-        <a href="{{ url('/') }}/admin/performance"
-           id="nav-performance"
-           class="{{ $activePage === 'performance' ? "nav-active flex items-center gap-2.5 px-3 py-2.5 rounded-lg bg-red-50 text-primary font-semibold text-sm no-underline" : "nav-inactive flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-gray-600 hover:bg-gray-50 hover:text-gray-900 font-medium text-sm no-underline" }}">
-            <span class="material-symbols-outlined {{ $activePage === 'performance' ? "icon-filled text-primary" : "" }} text-[18px]">monitoring</span>
-            Summary
-        </a>
-
-            </nav>
-
-    <!-- Footer: Admin badge + logout -->
-    <div class="px-3 pb-4 border-t border-gray-200 pt-3 shrink-0">
-        <!-- Admin identity card -->
-        <div class="flex items-center gap-3 px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl mb-2">
-            <div class="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <span class="material-symbols-outlined icon-filled text-primary text-[16px]">manage_accounts</span>
-            </div>
-            <div class="min-w-0">
-                <p class="text-sm font-semibold text-gray-900 truncate">{{ $adminUsername }}</p>
-                <p class="text-xs text-gray-400">{{ $adminRole }}</p>
+    <nav class="flex-1 px-3 py-4 flex flex-col gap-5">
+        @foreach ($groups as $heading => $items)
+        <div>
+            <p class="px-3 mb-1.5 text-[11px] font-semibold text-gray-400 uppercase tracking-wider">{{ $heading }}</p>
+            <div class="flex flex-col gap-0.5">
+                @foreach ($items as [$id, $href, $icon, $label, $pages, $badge, $badgeCss])
+                @php $on = in_array($activePage, $pages, true); @endphp
+                <a href="{{ $href }}" id="{{ $id }}" @if ($on) aria-current="page" @endif
+                   class="group flex items-center gap-3 px-3 py-2 rounded-lg text-sm no-underline transition-colors
+                          {{ $on ? 'bg-red-50 text-primary font-semibold' : 'text-gray-600 font-medium hover:bg-gray-100 hover:text-gray-900' }}">
+                    <span class="material-symbols-outlined text-[20px] {{ $on ? 'icon-filled text-primary' : 'text-gray-400 group-hover:text-gray-600' }}">{{ $icon }}</span>
+                    <span class="flex-1 truncate">{{ $label }}</span>
+                    @if ($badge !== null)
+                    <span class="nav-badge px-1.5 py-1 rounded-full {{ $badgeCss }}">{{ $badge }}</span>
+                    @endif
+                </a>
+                @endforeach
             </div>
         </div>
-        <!-- Logout -->
-        <form method="POST" action="{{ route('admin.logout') }}">
-        @csrf
-        <button type="submit" id="adminLogoutBtn"
-           class="flex items-center justify-center gap-2 w-full px-3 py-2.5 rounded-xl
-                  bg-red-50 hover:bg-red-100 text-primary border border-red-200
-                  text-sm font-semibold no-underline transition-colors">
-            <span class="material-symbols-outlined text-[16px]">logout</span>
-            Sign Out
-        </button>
-        </form>
-    </div>
+        @endforeach
+    </nav>
 
+    <!-- Signed-in admin and sign out -->
+    <div class="p-3 border-t border-gray-200 shrink-0">
+        <div class="flex items-center gap-3 px-2 py-2">
+            <div class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold flex-shrink-0">{{ $initials }}</div>
+            <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold text-gray-900 truncate">{{ $adminUsername }}</p>
+                <p class="text-xs text-gray-500 truncate">{{ $adminRole }}</p>
+            </div>
+            <form method="POST" action="{{ route('admin.logout') }}" class="m-0">
+                @csrf
+                <button type="submit" id="adminLogoutBtn" title="Sign Out" aria-label="Sign Out"
+                        class="p-2 rounded-lg text-gray-500 hover:text-primary hover:bg-red-50 transition-colors cursor-pointer">
+                    <span class="material-symbols-outlined text-[20px]">logout</span>
+                </button>
+            </form>
+        </div>
+    </div>
 </aside>

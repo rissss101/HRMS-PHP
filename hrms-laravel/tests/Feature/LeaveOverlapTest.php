@@ -60,9 +60,9 @@ class LeaveOverlapTest extends LocalDatabaseTestCase
             'leaveType' => 'AL', 'startDate' => $this->day($from), 'endDate' => $this->day($to), 'totalDays' => (string) ($to - $from + 1),
             'remarks' => 'x', 'amendmentReason' => 'Asked']);
 
-        $amend(0, 1)->assertRedirectContains('already%20has%20a%20leave%20application');
+        $amend(0, 1)->assertLandingContains('already%20has%20a%20leave%20application');
         $this->assertSame($this->day(1), DB::table('leave_requests')->where('id', $second)->value('start_date'));
-        $amend(1, 2)->assertRedirectContains('success='); // its own day does not count against it
+        $amend(1, 2)->assertLandingContains('success='); // its own day does not count against it
     }
 
     public function test_an_edit_cannot_move_onto_a_taken_day(): void

@@ -217,6 +217,38 @@
             </div>
         </section>
 
+        <!-- ══════════ Bar Chart (added on request): each selected employee's total for the filtered period, highest first ══════════ -->
+        <section id="barChartSection" class="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 mb-5" aria-labelledby="barChartTitle">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-gray-100 gap-2 mb-3">
+                <div>
+                    <h2 id="barChartTitle" class="text-sm font-bold text-gray-900 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined icon-filled text-primary text-[18px]">bar_chart</span>
+                        <span id="barChartHeadingText">Claims Approved — Year 2026</span>
+                    </h2>
+                    <p id="barChartSubText" class="text-xs text-gray-500 mt-0.5">
+                        X-Axis: Employees &middot; Y-Axis: Total for the selected period &middot; Highest first
+                    </p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span id="barChartTop" class="hidden inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-red-50 text-primary border border-red-200">
+                        <span class="material-symbols-outlined icon-filled text-[14px]">emoji_events</span>
+                        <span id="barChartTopText"></span>
+                    </span>
+                    <span id="barChartUnitBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold uppercase bg-gray-100 text-gray-800 border border-gray-200">
+                        RM
+                    </span>
+                </div>
+            </div>
+
+            <div id="barChartState" class="hidden py-16 text-center text-sm text-gray-500"></div>
+
+            <div id="barChartScroll" class="w-full">
+                <div id="barChartBox" class="relative" style="height: 440px; width: 100%;">
+                    <canvas id="performanceBarChart" aria-label="Staff performance bar chart" role="img"></canvas>
+                </div>
+            </div>
+        </section>
+
         <!-- ══════════ Task 1: De-Colorized Supporting Data Table (Strict text-gray-900) ══════════ -->
         <section class="bg-white border border-gray-200 rounded-2xl shadow-sm overflow-hidden" aria-labelledby="tableTitle">
             <div class="flex items-center justify-between px-4 py-3 border-b border-gray-100">
@@ -296,6 +328,7 @@
     var btnClearStaff = document.getElementById('btnClearStaff');
 
     var performanceChart = null; // active Chart.js instance
+    var performanceBarChart = null; // the bar chart below it (added on request): same datasets, drawn as bars
     var lastApiResponse = null;  // raw payload from server
     var selectedStaffIds = new Set(); // set of userIds currently selected
     var inflight = null;
@@ -520,6 +553,10 @@
         document.getElementById('chartSubText').textContent = 'X-Axis: ' + (d.filterType === 'YEARLY' ? 'Months (Jan-Dec)' : 'Time Intervals')
             + ' · Y-Axis: ' + d.categoryLabel + ' (' + d.unit + ') · ' + selectedStaffIds.size + ' employees selected';
         document.getElementById('chartUnitBadge').textContent = d.unit;
+        document.getElementById('barChartHeadingText').textContent = 'Total ' + d.categoryLabel + ' by Employee — ' + d.periodLabel;
+        document.getElementById('barChartSubText').textContent = 'X-Axis: Employees · Y-Axis: Total ' + d.categoryLabel + ' (' + d.unit + ') for '
+            + d.periodLabel + ' · Highest first';
+        document.getElementById('barChartUnitBadge').textContent = d.unit;
 
         // Recalculate KPI cards for selected staff members only
         var selectedSummaries = [];
@@ -560,6 +597,9 @@
                     selectedDatasets.push({
                         label: ds.label,
                         data: ds.data,
+                        userId: ds.userId,
+                        department: ds.department,
+                        total: ds.total,   // the server's total for the period (PerformanceService::aggregate), used by the bar chart
                         borderColor: color,
                         backgroundColor: color,
                         tension: 0,
@@ -576,6 +616,7 @@
         }
 
         renderLineChart(d.labels, selectedDatasets, d.categoryLabel, d.unit, d.periodLabel);
+        renderBarChart(d.labels, selectedDatasets, d.categoryLabel, d.unit, d.periodLabel);
         renderTable(selectedSummaries);
     }
 
@@ -587,7 +628,7 @@
         }
 
         if (datasets.length === 0) {
-            showChartState('No staff members selected. Check one or more employee pills above to display lines.', false);
+            showChartState('No staff members selected. Check one or more employee pills above to display the charts.', false);
             return;
         }
         if (typeof Chart === 'undefined') {
@@ -677,16 +718,121 @@
     }
 
     function showChartState(msg, isError) {
-        var s = document.getElementById('chartState');
-        s.textContent = msg;
-        s.className = 'py-16 text-center text-sm ' + (isError ? 'text-red-500' : 'text-gray-500');
+        // Both charts show the same message: they draw the same data.
+        ['chartState', 'barChartState'].forEach(function (id) {
+            var s = document.getElementById(id);
+            s.textContent = msg;
+            s.className = 'py-16 text-center text-sm ' + (isError ? 'text-red-500' : 'text-gray-500');
+        });
         document.getElementById('chartScroll').classList.add('hidden');
+        document.getElementById('barChartScroll').classList.add('hidden');
         if (performanceChart) { performanceChart.destroy(); performanceChart = null; }
+        if (performanceBarChart) { performanceBarChart.destroy(); performanceBarChart = null; }
         window.myLineChart = null;
     }
     function hideChartState() {
         document.getElementById('chartState').className = 'hidden';
+        document.getElementById('barChartState').className = 'hidden';
         document.getElementById('chartScroll').classList.remove('hidden');
+        document.getElementById('barChartScroll').classList.remove('hidden');
+    }
+
+    function formatChartValue(val, unit) {
+        return (unit === 'RM')
+            ? 'RM ' + Number(val).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+            : (unit === 'Hours') ? Number(val).toFixed(1) + ' hrs' : val + ' ' + unit;
+    }
+
+    // ── Chart.js Bar Chart (added on request): one bar per employee with their total for the whole filtered period,
+    //    highest first, so the admin sees at once who is highest. The total is the server's (dataset "total": the sum of
+    //    the same per-slot sums/counts the line chart plots). Same colour per person as the line chart.
+    function renderBarChart(labels, lineDatasets, categoryLabel, unit, periodLabel) {
+        if (performanceBarChart) {
+            performanceBarChart.destroy();
+            performanceBarChart = null;
+        }
+        var top = document.getElementById('barChartTop');
+        top.classList.add('hidden');
+        // renderLineChart has already shown the "nothing selected" or "library failed" message for both charts.
+        if (lineDatasets.length === 0 || typeof Chart === 'undefined') return;
+
+        var rows = lineDatasets.map(function (ds, i) {
+            var total = (typeof ds.total === "number") ? ds.total
+                : (ds.data || []).reduce(function (sum, v) { return sum + (Number(v) || 0); }, 0);
+            return { name: ds.label, base: ds.label, extra: '', total: Math.round(total * 100) / 100, color: ds.borderColor, order: i,
+                     department: ds.department, userId: ds.userId };
+        });
+        rows.sort(function (a, b) { return (b.total - a.total) || (a.order - b.order); });
+        // Two people with the same name get their department, like the staff pills above (and their ID if that is the same too).
+        // The extra part goes on a second line under the name on the X-axis.
+        [function (r) { return '(' + (r.department || '-') + ')'; }, function (r) { return '#' + r.userId; }].forEach(function (extra) {
+            var seen = {};
+            rows.forEach(function (r) { seen[r.name] = (seen[r.name] || 0) + 1; });
+            rows.forEach(function (r) {
+                if (seen[r.name] > 1) { r.name += ' ' + extra(r); r.extra = (r.extra ? r.extra + ' ' : '') + extra(r); }
+            });
+        });
+
+        if (rows[0].total > 0) {
+            var leaders = rows.filter(function (r) { return r.total === rows[0].total; });
+            document.getElementById('barChartTopText').textContent = 'Highest: '
+                + leaders.map(function (r) { return r.name; }).join(', ') + ' · ' + formatChartValue(rows[0].total, unit);
+            top.classList.remove('hidden');
+        }
+
+        performanceBarChart = new Chart(document.getElementById('performanceBarChart').getContext('2d'), {
+            type: 'bar',
+            data: {
+                labels: rows.map(function (r) { return r.extra ? [r.base, r.extra] : r.name; }),
+                datasets: [{
+                    label: 'Total ' + categoryLabel,
+                    data: rows.map(function (r) { return r.total; }),
+                    backgroundColor: rows.map(function (r) { return r.color; }),   // same colour as the person's line
+                    hoverBackgroundColor: rows.map(function (r) { return r.color; }),
+                    borderRadius: { topLeft: 4, topRight: 4 },
+                    borderSkipped: 'bottom',
+                    maxBarThickness: 56,
+                    categoryPercentage: 0.8,
+                    barPercentage: 0.9
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { display: false },   // the names are on the X-axis
+                    tooltip: {
+                        backgroundColor: 'rgba(15, 23, 42, 0.95)',
+                        titleFont: { size: 12, weight: 'bold' },
+                        bodyFont: { size: 12 },
+                        padding: 10,
+                        cornerRadius: 8,
+                        callbacks: {
+                            title: function (items) { return items.length > 0 ? rows[items[0].dataIndex].name : ''; },
+                            label: function (context) {
+                                return ' Total ' + categoryLabel + ' (' + periodLabel + '): ' + formatChartValue(context.parsed.y, unit);
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        title: { display: true, text: 'Employees', font: { size: 11, weight: '600' }, color: '#64748b' },
+                        grid: { display: false },
+                        ticks: { autoSkip: false, maxRotation: 45, minRotation: 0 }
+                    },
+                    y: {
+                        beginAtZero: true,
+                        title: { display: true, text: 'Total ' + categoryLabel + ' (' + unit + ')', font: { size: 11, weight: '600' }, color: '#64748b' },
+                        grid: { color: '#f1f5f9' },
+                        // counts (lates, leaves, activities, advances) step in whole numbers; RM and hours keep decimals
+                        ticks: { precision: (unit === 'RM' || unit === 'Hours') ? undefined : 0,
+                                 callback: function (val) { return (unit === 'RM') ? 'RM ' + val : val; } }
+                    }
+                }
+            }
+        });
     }
 
     // ── Task 1: Supporting Data Table (Normalized to dark text-gray-900) ──────

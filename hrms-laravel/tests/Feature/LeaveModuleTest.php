@@ -194,17 +194,23 @@ class LeaveModuleTest extends LocalDatabaseTestCase
         $this->apply($user, 'AL', $this->day(7), $this->day(8))->assertSessionHas('message');
     }
 
-    public function test_requests_with_no_upper_management_go_to_the_hr_admins(): void
+    public function test_the_approver_email_follows_who_decides(): void
     {
-        $user = $this->staff(['department_id' => null]);
+        // Changed 22 Dec 2026 (stakeholders): no supervisor -> the CEO; CEO tier -> the HR Admins; otherwise the supervisor.
         $resolver = app(\App\Services\RecipientResolver::class);
         $admins = DB::table('super_admins')->where('admin_role', 'HR Admin')->orderBy('id')->pluck('email')->all();
-
+        $ceoId = app(\App\Services\ApproverRules::class)->ceoUserId();
         $this->assertNotEmpty($admins);
-        $this->assertSame(implode(', ', $admins), $resolver->approverEmail((int) $user->id, null));
+        $this->assertNotNull($ceoId);
+
+        $unassigned = $this->staff(['department_id' => null, 'manager_id' => null]);
+        $this->assertSame(DB::table('users')->where('id', $ceoId)->value('email'), $resolver->approverEmail((int) $unassigned->id, null));
+
+        $ceoTier = $this->staff(['role_id' => 4, 'manager_id' => null]);
+        $this->assertSame(implode(', ', $admins), $resolver->approverEmail((int) $ceoTier->id, null));
 
         $manager = $this->staff();
-        $this->assertSame($manager->email, $resolver->approverEmail((int) $user->id, (int) $manager->id));
+        $this->assertSame($manager->email, $resolver->approverEmail((int) $unassigned->id, (int) $manager->id));
     }
 
     public function test_unpaid_limit_counts_finished_and_old_style_unpaid_leave(): void

@@ -30,7 +30,6 @@ class AdminApprovalService
     /** Marks a rejected amendment in amendment_reason (the status column has no REJECTED value). */
     public const REJECTED_PREFIX = 'Rejected';
 
-    private const CEO_ROLES = "('CEO', 'Boss', 'CEO/Boss', 'Boss/Supervisor')";
 
     public function __construct(
         private NotificationService $notifications,
@@ -42,7 +41,8 @@ class AdminApprovalService
 
     private function ceoCondition(): string
     {
-        return '(u.manager_id IS NULL OR u.role_id IN (SELECT id FROM roles WHERE name IN '.self::CEO_ROLES.') OR r.name IN '.self::CEO_ROLES.' OR u.role_id = 4)';
+        // Changed 22 Dec 2026 (stakeholders): the CEO tier only; staff with no supervisor are decided by the CEO.
+        return app(ApproverRules::class)->hrDecidesSql();
     }
 
     /** "PENDING" for an empty status in the CEO lists, "ALL" in the company-wide lists. */

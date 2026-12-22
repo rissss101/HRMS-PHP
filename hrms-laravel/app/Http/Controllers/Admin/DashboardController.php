@@ -37,19 +37,26 @@ class DashboardController extends Controller
 
         $query = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : null;
 
+        // Tidied on request (2026-12-22): the staff table moved to the Users page; the dashboard shows counts and to-dos.
+        $employees = collect($this->admin->employees());
+
         return view('admin.dashboard', [
+            'pageTitle' => 'Dashboard',
+            'activePage' => 'dashboard',
             'adminUser' => $user,
             'isSuperAdmin' => $isSuperAdmin,
             'isHrAdmin' => $isHrAdmin,
             'totalEmployees' => $this->admin->totalEmployees(),
+            'activeCount' => $employees->whereNull('registration')->where('account_status', 'ENABLED')->count(),
+            'disabledCount' => $employees->whereNull('registration')->where('account_status', 'DISABLED')->count(),
             'pendingActivations' => $this->admin->pendingActivations(),
+            'registrations' => $isSuperAdmin ? collect($this->admin->registrations())->take(5) : collect(),
             'totalCeoPending' => $leaves->count() + $claims->count() + $activities->count(),
             'ceoPendingLeaves' => $leaves,
             'ceoPendingClaims' => $claims,
             'ceoPendingActivities' => $activities,
-            'employees' => $this->admin->employees(),
-            'adminError' => $query('error'),
-            'adminSuccess' => $query('success'),
+            'adminError' => $query('error') ?? $query('adminError'),
+            'adminSuccess' => $query('success') ?? $query('adminSuccess'),
         ]);
     }
 

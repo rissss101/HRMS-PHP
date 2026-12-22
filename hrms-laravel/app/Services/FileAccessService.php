@@ -16,14 +16,13 @@ use Illuminate\Support\Facades\DB;
  *  - Payout:     the employee who was paid, and Finance.
  *  - Employees:  that employee, HR and Superadmin (decided 2026-12-16).
  *  - Media:      any signed-in user (login picture, logo).
- * "Whoever decides" is the rule of ApprovalService::refusal(): the applicant's own manager, or HR for a CEO-level applicant.
+ * "Whoever decides" is the rule of ApprovalService::refusal(): the applicant's own manager, HR for a CEO-tier applicant, and the CEO
+ * for staff with no supervisor (ApproverRules, 22 Dec 2026).
  * A file no record points to is opened by nobody.
  */
 class FileAccessService
 {
-    private const CEO_LEVEL = "(u.manager_id IS NULL OR u.manager_id = 0 OR u.role_id = 4 OR r.name IN ('CEO', 'Boss', 'CEO/Boss', 'Boss/Supervisor'))";
-
-    public function __construct(private AdminContext $admins, private HrDirectoryService $directory) {}
+    public function __construct(private AdminContext $admins, private HrDirectoryService $directory, private ApproverRules $rules) {}
 
     /** @param string $path path inside the uploads folder, with forward slashes, as found on disk */
     public function mayOpen(string $path): bool
@@ -65,8 +64,9 @@ class FileAccessService
 
         return DB::selectOne(
             "SELECT 1 AS found FROM $table t JOIN users u ON u.id = t.user_id LEFT JOIN roles r ON r.id = u.role_id
-             WHERE $match AND ((? > 0 AND (t.user_id = ? OR u.manager_id = ?)) OR (? = 1 AND ".self::CEO_LEVEL.')) LIMIT 1',
-            [...$bindings, $userId, $userId, $userId, $hr ? 1 : 0]
+             WHERE $match AND ((? > 0 AND (t.user_id = ? OR u.manager_id = ?)) OR (? = 1 AND ".$this->rules->hrDecidesSql().')
+                OR (? = 1 AND '.$this->rules->ceoDecidesSql().')) LIMIT 1',
+            [...$bindings, $userId, $userId, $userId, $hr ? 1 : 0, $this->rules->decidesUnassigned($userId) ? 1 : 0]
         ) !== null;
     }
 

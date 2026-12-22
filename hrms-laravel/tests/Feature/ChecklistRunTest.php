@@ -459,10 +459,10 @@ class ChecklistRunTest extends LocalDatabaseTestCase
         $this->row('8.5', function () {
             $id = $this->leave($this->ceo, ['leave_type' => 'UL']);
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveCeoRequest', 'type' => 'leave', 'requestId' => (string) $id])
-                ->assertRedirectContains('success=');
+                ->assertLandingContains('success=');
             $this->assertSame('APPROVED', DB::table('leave_requests')->where('id', $id)->value('status'));
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveCeoRequest', 'type' => 'leave', 'requestId' => (string) $this->leave($this->st)])
-                ->assertRedirectContains('not%20a%20CEO');
+                ->assertLandingContains('not%20a%20CEO');
             // Finance has no HOD, so its staff report to the CEO.
             $id = $this->leave($this->fn, ['leave_type' => 'UL']);
             $this->as($this->ceo)->post(route('approvals.approve'), ['type' => 'leave', 'requestId' => (string) $id])->assertRedirectContains('success=true');
@@ -472,8 +472,8 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $id = $this->leave($this->st, ['status' => 'APPROVED', 'start_date' => $this->day(21), 'end_date' => $this->day(21), 'total_days' => 1]);
             $form = ['action' => 'amendLeave', 'leaveId' => (string) $id, 'leaveType' => 'AL', 'startDate' => $this->day(21), 'endDate' => $this->day(22),
                 'totalDays' => '2', 'remarks' => 'Longer'];
-            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), $form + ['amendmentReason' => ' '])->assertRedirectContains('Reason%20for%20Amendment%20is%20mandatory');
-            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), $form + ['amendmentReason' => 'Asked'])->assertRedirectContains('success=');
+            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), $form + ['amendmentReason' => ' '])->assertLandingContains('Reason%20for%20Amendment%20is%20mandatory');
+            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), $form + ['amendmentReason' => 'Asked'])->assertLandingContains('success=');
             $this->assertSame(2.0, (float) DB::table('leave_requests')->where('id', $id)->value('total_days'));
             $this->asAdmin($this->sa)->getJson('/leave/working-days?startDate='.$this->day(4).'&endDate='.$this->day(7))->assertJson(['workingDays' => 2]);
 
@@ -482,16 +482,16 @@ class ChecklistRunTest extends LocalDatabaseTestCase
         $this->row('8.7', function () {
             $claim = $this->claim($this->st, ['status' => 'APPROVED']);
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'amendClaim', 'claimId' => (string) $claim, 'claimType' => 'MEAL',
-                'amount' => '30.00', 'purchaseDate' => today()->format('Y-m-d'), 'remarks' => 'Fixed', 'amendmentReason' => 'Receipt'])->assertRedirectContains('success=');
+                'amount' => '30.00', 'purchaseDate' => today()->format('Y-m-d'), 'remarks' => 'Fixed', 'amendmentReason' => 'Receipt'])->assertLandingContains('success=');
             $this->assertSame('30.00', DB::table('claims')->where('id', $claim)->value('amount'));
             $act = DB::table('activity_reports')->insertGetId(['user_id' => $this->st->id, 'category' => 'MEETING', 'activity_name' => 'Old name',
                 'activity_date' => $this->day(0), 'status' => 'APPROVED']);
             $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), ['action' => 'amendActivity', 'activityId' => (string) $act, 'category' => 'MEETING',
-                'activityName' => 'New name', 'activityDate' => $this->day(0), 'amendmentReason' => 'Typo'])->assertRedirectContains('success=');
+                'activityName' => 'New name', 'activityDate' => $this->day(0), 'amendmentReason' => 'Typo'])->assertLandingContains('success=');
             $this->assertSame('New name', DB::table('activity_reports')->where('id', $act)->value('activity_name'));
             $button = 'onclick="openAmendActivityModal(';
-            $this->assertStringContainsString($button, $this->asAdmin($this->sa)->get(route('admin.approvals.index', ['category' => 'activities']))->getContent());
-            $this->assertStringNotContainsString($button, $this->asAdmin($this->ah)->get(route('admin.approvals.index', ['category' => 'activities']))->getContent());
+            $this->assertStringContainsString($button, $this->asAdmin($this->sa)->followingRedirects()->get(route('admin.approvals.index', ['category' => 'activities']))->getContent());
+            $this->assertStringNotContainsString($button, $this->asAdmin($this->ah)->followingRedirects()->get(route('admin.approvals.index', ['category' => 'activities']))->getContent());
         });
         $this->row('8.8', function () {
             DB::table('statutory_change_requests')->where('user_id', $this->st->id)->where('status', 'PENDING')->delete();
@@ -500,9 +500,9 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->as($this->st)->post('/profile/bank', ['bankName' => 'RHB Bank', 'bankAccountNumber' => '1112223334', 'bankAccountHolderName' => 'Me']);
             $stat = DB::table('statutory_change_requests')->where('user_id', $this->st->id)->where('status', 'PENDING')->value('id');
             $bank = DB::table('bank_change_requests')->where('user_id', $this->st->id)->where('status', 'PENDING')->value('id');
-            $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveStatutory', 'requestId' => (string) $stat])->assertRedirectContains('success=');
+            $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveStatutory', 'requestId' => (string) $stat])->assertLandingContains('success=');
             $this->asAdmin($this->ah)->post(route('admin.approvals.legacy'), ['action' => 'approveBank', 'requestId' => (string) $bank])->assertForbidden();
-            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), ['action' => 'approveBank', 'requestId' => (string) $bank])->assertRedirectContains('success=');
+            $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), ['action' => 'approveBank', 'requestId' => (string) $bank])->assertLandingContains('success=');
             $user = User::find($this->st->id);
             $this->assertSame(['SG123', '1112223334'], [$user->tax_number, $user->account_number]);
 
@@ -515,9 +515,9 @@ class ChecklistRunTest extends LocalDatabaseTestCase
                     'status' => 'MISSED_PUNCH', 'work_mode' => 'OFFICE', 'correction_requested' => 1, 'proposed_clock_out' => "$d 18:00:00", 'correction_reason' => 'x']);
             }
             $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), ['action' => 'approveAttendance', 'attendance_log_id' => (string) $logs[0],
-                'requestedClockIn' => '09:00', 'requestedClockOut' => '18:00'])->assertRedirectContains('success=');
+                'requestedClockIn' => '09:00', 'requestedClockOut' => '18:00'])->assertLandingContains('success=');
             $this->asAdmin($this->sa)->post(route('admin.approvals.legacy'), ['action' => 'rejectAttendance', 'logId' => (string) $logs[1], 'remarks' => 'No proof'])
-                ->assertRedirectContains('success=');
+                ->assertLandingContains('success=');
             $this->assertSame(['PRESENT', 'ABSENT'], DB::table('attendance_logs')->whereIn('id', $logs)->orderBy('id')->pluck('status')->all());
             $this->assertStringStartsWith('Rejected', (string) DB::table('attendance_logs')->where('id', $logs[1])->value('amendment_reason'));
         });
@@ -634,7 +634,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
     {
         $target = $this->staff(['full_name' => 'Checklist Target']);
         $this->row('12.1', function () {
-            $this->asAdmin($this->sa)->get(route('admin.dashboard'))->assertOk()->assertSee('Superadmin Console')->assertSee($this->st->full_name);
+            $this->asAdmin($this->sa)->get(route('admin.users.index'))->assertOk()->assertSee('Superadmin Console')->assertSee($this->st->full_name);
         });
         $this->row('12.2', function () use ($target) {
             $this->asAdmin($this->sa)->post(route('admin.users.status'), ['userId' => (string) $target->id, 'status' => 'DISABLED']);

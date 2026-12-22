@@ -39,28 +39,29 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $this->app['auth']->forgetGuards();
         $this->actingAs($this->admin('HR Admin'), 'admin')->get('/admin/approvals')->assertOk()->assertSee('Executive Approvals');
         $this->app['auth']->forgetGuards();
-        $this->actingAs($this->admin('Superadmin'), 'admin')->get('/admin/approvals')->assertOk()->assertSee('Audit &amp; Amendments', false);
+        $this->actingAs($this->admin('Superadmin'), 'admin')->get('/admin/approvals')->assertRedirect('/admin/audit-amendments');
+        $this->get('/admin/audit-amendments')->assertOk()->assertSee('Audit &amp; Amendments', false);
     }
 
     public function test_hr_admin_sees_ceo_applications_and_can_approve_one(): void
     {
-        $ceo = $this->staff(['full_name' => 'Ceo Person']);
+        $ceo = $this->staff(['full_name' => 'Ceo Person', 'role_id' => 4]); // CEO tier: HR Admin decides
         $leaveId = $this->leave($ceo->id);
         $hr = $this->admin('HR Admin');
 
         $this->app['auth']->forgetGuards();
-        $this->actingAs($hr, 'admin')->get('/admin/approvals?category=leaves&status=PENDING')
+        $this->actingAs($hr, 'admin')->followingRedirects()->get('/admin/approvals?category=leaves&status=PENDING')
             ->assertOk()->assertSee('Ceo Person')->assertSee('Approve CEO leave request #'.$leaveId, false);
 
         $this->as($hr, 'approveCeoRequest', ['type' => 'leave', 'requestId' => $leaveId, 'currentCategory' => 'leaves'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'PENDING',
-                'success' => "CEO leave request #$leaveId successfully approved."]));
+            ->assertLanding(['category' => 'leaves', 'status' => 'PENDING',
+                'success' => "CEO leave request #$leaveId successfully approved."]);
         $this->assertSame('APPROVED', DB::table('leave_requests')->where('id', $leaveId)->value('status'));
     }
 
     public function test_ceo_decisions_need_an_hr_admin_and_an_unexpired_request(): void
     {
-        $ceo = $this->staff();
+        $ceo = $this->staff(['role_id' => 4]); // CEO tier: HR Admin decides
         $leaveId = $this->leave($ceo->id);
 
         $this->as($this->admin('Superadmin'), 'approveCeoRequest', ['type' => 'leave', 'requestId' => $leaveId])->assertForbidden();
@@ -69,15 +70,15 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $hr = $this->admin('HR Admin');
         $past = $this->leave($ceo->id, ['start_date' => today()->subDays(3)->format('Y-m-d'), 'end_date' => today()->subDay()->format('Y-m-d')]);
         $this->as($hr, 'rejectCeoRequest', ['type' => 'leave', 'requestId' => $past, 'currentCategory' => 'leaves'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'EXPIRED',
-                'error' => 'This application has expired and can no longer be approved or rejected.']));
+            ->assertLanding(['category' => 'leaves', 'status' => 'EXPIRED',
+                'error' => 'This application has expired and can no longer be approved or rejected.']);
 
         $this->as($hr, 'approveCeoRequest', ['type' => 'leave', 'requestId' => 'abc'])
-            ->assertRedirect(route('admin.approvals.index', ['error' => 'Invalid request ID format.']));
+            ->assertLanding(['error' => 'Invalid request ID format.']);
         $this->as($hr, 'approveCeoRequest', ['type' => 'leave'])
-            ->assertRedirect(route('admin.approvals.index', ['error' => 'Missing required request parameters.']));
+            ->assertLanding(['error' => 'Missing required request parameters.']);
         $this->as($hr, 'unknownAction')
-            ->assertRedirect(route('admin.approvals.index', ['error' => 'Invalid approval action specified.']));
+            ->assertLanding(['error' => 'Invalid approval action specified.']);
     }
 
     public function test_statutory_approval_copies_the_encrypted_numbers_and_tells_the_employee(): void
@@ -89,8 +90,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         ]);
 
         $this->as($this->admin('HR Admin'), 'approveStatutory', ['requestId' => $requestId])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'statutory', 'status' => 'ALL',
-                'success' => "Statutory change request #$requestId approved and employee records updated."]));
+            ->assertLanding(['category' => 'statutory', 'status' => 'ALL',
+                'success' => "Statutory change request #$requestId approved and employee records updated."]);
 
         $this->assertSame('999888', Crypt::decryptString(DB::table('users')->where('id', $employee->id)->value('kwsp_number')));
         $this->assertSame('APPROVED', DB::table('statutory_change_requests')->where('id', $requestId)->value('status'));
@@ -99,8 +100,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
 
         // A processed request cannot be decided again.
         $this->as($this->admin('HR Admin'), 'rejectStatutory', ['requestId' => $requestId])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'statutory',
-                'error' => "Failed to process statutory change request #$requestId."]));
+            ->assertLanding(['category' => 'statutory',
+                'error' => "Failed to process statutory change request #$requestId."]);
     }
 
     public function test_bank_decisions_are_for_the_superadmin_only(): void
@@ -114,8 +115,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $this->as($this->admin('HR Admin'), 'approveBank', ['requestId' => $requestId])->assertForbidden();
 
         $this->as($this->admin('Superadmin'), 'approveBank', ['requestId' => $requestId])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'bank', 'status' => 'ALL',
-                'success' => "Bank amendment request #$requestId approved and employee active profile updated."]));
+            ->assertLanding(['category' => 'bank', 'status' => 'ALL',
+                'success' => "Bank amendment request #$requestId approved and employee active profile updated."]);
         $row = DB::table('users')->where('id', $employee->id)->first();
         $this->assertSame('Maybank', $row->bank_name);
         $this->assertSame('1234567890', Crypt::decryptString($row->account_number));
@@ -147,8 +148,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $end = today()->addDays(4)->format('Y-m-d');
         $this->as($this->admin('HR Admin'), 'amendLeave', ['leaveId' => $leaveId, 'leaveType' => 'AL', 'startDate' => $start, 'endDate' => $end,
             'totalDays' => '4', 'remarks' => 'Longer', 'amendmentReason' => 'Boss asked'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'APPROVED',
-                'success' => "Approved Leave #$leaveId successfully amended and balance reconciled."]));
+            ->assertLanding(['category' => 'leaves', 'status' => 'APPROVED',
+                'success' => "Approved Leave #$leaveId successfully amended and balance reconciled."]);
 
         $this->assertEquals(4.0, DB::table('leave_balances')->where('user_id', $employee->id)->where('leave_type', 'AL')->where('year', $year)->value('total_used'));
         $row = DB::table('leave_requests')->where('id', $leaveId)->first();
@@ -157,12 +158,12 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
 
         // The reason is mandatory, and only approved leave can be amended.
         $this->as($this->admin('HR Admin'), 'amendLeave', ['leaveId' => $leaveId, 'amendmentReason' => ' '])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'APPROVED', 'error' => 'Reason for Amendment is mandatory.']));
+            ->assertLanding(['category' => 'leaves', 'status' => 'APPROVED', 'error' => 'Reason for Amendment is mandatory.']);
         $pending = $this->leave($employee->id);
         $this->as($this->admin('HR Admin'), 'amendLeave', ['leaveId' => $pending, 'leaveType' => 'AL', 'startDate' => $start, 'endDate' => $end,
             'totalDays' => '2', 'amendmentReason' => 'x'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'leaves',
-                'error' => "Failed to amend leave #$pending. Record must be in APPROVED status."]));
+            ->assertLanding(['category' => 'leaves',
+                'error' => "Failed to amend leave #$pending. Record must be in APPROVED status."]);
     }
 
     /** B89 */
@@ -176,17 +177,17 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
             'totalDays' => '5', 'remarks' => 'Longer', 'amendmentReason' => 'Boss asked'];
         $audit = fn () => DB::table('audit_logs')->where('entity_type', 'LEAVE')->where('entity_id', $leaveId)->where('action', 'AMEND_OVER_BALANCE')->count();
 
-        $this->as($this->admin('HR Admin'), 'amendLeave', $form)->assertRedirect(route('admin.approvals.index', ['category' => 'leaves', 'status' => 'APPROVED',
-            'error' => "Leave not amended: it would be 2 day(s) over the Annual Leave balance for $year (3 allocated, 5 used with this change). Tick \"Allow over balance\" in the amendment form to save it anyway."]));
+        $this->as($this->admin('HR Admin'), 'amendLeave', $form)->assertLanding(['category' => 'leaves', 'status' => 'APPROVED',
+            'error' => "Leave not amended: it would be 2 day(s) over the Annual Leave balance for $year (3 allocated, 5 used with this change). Tick \"Allow over balance\" in the amendment form to save it anyway."]);
         $this->assertEquals(2, DB::table('leave_requests')->where('id', $leaveId)->value('total_days'));
         $this->assertSame(0, $audit());
 
-        $this->as($this->admin('HR Admin'), 'amendLeave', $form + ['allowOverBalance' => '1'])->assertRedirectContains('success=');
+        $this->as($this->admin('HR Admin'), 'amendLeave', $form + ['allowOverBalance' => '1'])->assertLandingContains('success=');
         $this->assertEquals(5, DB::table('leave_requests')->where('id', $leaveId)->value('total_days'));
         $this->assertSame(1, $audit());
 
         // Making it shorter needs no override, even while it is still over the balance
-        $this->as($this->admin('HR Admin'), 'amendLeave', ['endDate' => today()->addDays(4)->format('Y-m-d'), 'totalDays' => '4'] + $form)->assertRedirectContains('success=');
+        $this->as($this->admin('HR Admin'), 'amendLeave', ['endDate' => today()->addDays(4)->format('Y-m-d'), 'totalDays' => '4'] + $form)->assertLandingContains('success=');
         $this->assertSame(1, $audit());
     }
 
@@ -198,8 +199,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
 
         $this->as($hr, 'amendClaim', ['claimId' => $claimId, 'claimType' => 'MEAL', 'amount' => '30.00', 'purchaseDate' => today()->format('Y-m-d'),
             'remarks' => 'Fixed', 'amendmentReason' => 'Receipt shows 30'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'claims', 'status' => 'APPROVED',
-                'success' => "Approved Claim #$claimId successfully amended with audit trail recorded."]));
+            ->assertLanding(['category' => 'claims', 'status' => 'APPROVED',
+                'success' => "Approved Claim #$claimId successfully amended with audit trail recorded."]);
         $row = DB::table('claims')->where('id', $claimId)->first();
         $this->assertSame('30.00', $row->amount);
         $this->assertSame('Receipt shows 30', $row->amendment_reason);
@@ -207,8 +208,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         // B47: the dropdown offers DENTAL, which the claim_type column does not accept, so Java reports a failure.
         $this->as($hr, 'amendClaim', ['claimId' => $claimId, 'claimType' => 'DENTAL', 'amount' => '30.00', 'purchaseDate' => today()->format('Y-m-d'),
             'amendmentReason' => 'x'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'claims',
-                'error' => "Failed to amend claim #$claimId. Record must be in APPROVED/COMPLETED status."]));
+            ->assertLanding(['category' => 'claims',
+                'error' => "Failed to amend claim #$claimId. Record must be in APPROVED/COMPLETED status."]);
         $this->assertSame('MEAL', DB::table('claims')->where('id', $claimId)->value('claim_type'));
     }
 
@@ -224,8 +225,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
 
         $logId = $make(1);
         $this->as($admin, 'approveAttendance', ['attendance_log_id' => $logId, 'requestedClockIn' => '09:00', 'requestedClockOut' => '18:00'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'attendance', 'status' => 'ALL',
-                'success' => "Attendance amendment request #$logId approved and timeline updated."]));
+            ->assertLanding(['category' => 'attendance', 'status' => 'ALL',
+                'success' => "Attendance amendment request #$logId approved and timeline updated."]);
         $row = DB::table('attendance_logs')->where('id', $logId)->first();
         $this->assertSame('PRESENT', $row->status);
         $this->assertSame(0, (int) $row->correction_requested);
@@ -236,17 +237,17 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
 
         $rejectId = $make(2);
         $this->as($admin, 'rejectAttendance', ['logId' => $rejectId, 'remarks' => 'No proof'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'attendance', 'status' => 'ALL',
-                'success' => "Attendance amendment request #$rejectId rejected."]));
+            ->assertLanding(['category' => 'attendance', 'status' => 'ALL',
+                'success' => "Attendance amendment request #$rejectId rejected."]);
         $row = DB::table('attendance_logs')->where('id', $rejectId)->first();
         $this->assertSame('ABSENT', $row->status);
         $this->assertSame('Rejected: No proof', $row->amendment_reason);
 
         $this->app['auth']->forgetGuards();
-        $approved = $this->actingAs($admin, 'admin')->get('/admin/approvals?category=attendance&status=APPROVED')->assertOk()->getContent();
+        $approved = $this->actingAs($admin, 'admin')->followingRedirects()->get('/admin/approvals?category=attendance&status=APPROVED')->assertOk()->getContent();
         $this->assertStringContainsString('Approved', $approved);
         $this->assertStringNotContainsString('approveAttendance', $approved); // decided rows show "Processed", no buttons
-        $rejected = $this->actingAs($admin, 'admin')->get('/admin/approvals?category=attendance&status=REJECTED')->assertOk()->getContent();
+        $rejected = $this->actingAs($admin, 'admin')->followingRedirects()->get('/admin/approvals?category=attendance&status=REJECTED')->assertOk()->getContent();
         $this->assertStringContainsString('Rejected', $rejected);
         $this->assertSame(1, DB::table('attendance_logs')->where('id', $rejectId)->whereRaw("amendment_reason LIKE 'Rejected%'")->count());
     }
@@ -261,8 +262,8 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $this->as($this->admin('Superadmin'), 'amendActivity', ['activityId' => $activityId, 'activityName' => 'New title',
             'activityDate' => today()->format('Y-m-d'), 'startTime' => '09:30', 'endTime' => '11:00', 'location' => 'KL',
             'clientName' => 'ACME', 'activityDetails' => 'Notes'])
-            ->assertRedirect(route('admin.approvals.index', ['category' => 'activities', 'status' => 'ALL',
-                'success' => "Activity record #$activityId successfully amended."]));
+            ->assertLanding(['category' => 'activities', 'status' => 'ALL',
+                'success' => "Activity record #$activityId successfully amended."]);
         $row = DB::table('activity_reports')->where('id', $activityId)->first();
         $this->assertSame('New title', $row->activity_name);
         $this->assertSame('09:30:00', $row->start_time);
@@ -274,10 +275,37 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $this->claim($ceo->id);
 
         $this->app['auth']->forgetGuards();
+        // A message typed into the address is never shown (the clean-address change): only the page's own actions flash one.
         $html = $this->actingAs($this->admin('HR Admin'), 'admin')
-            ->get('/admin/approvals?category=claims&status=ALL&error='.urlencode('<b>bad</b>'))->assertOk()->getContent();
+            ->followingRedirects()->get('/admin/approvals?category=claims&status=ALL&error='.urlencode('<b>bad</b>'))->assertOk()->getContent();
         $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
+        $this->assertStringNotContainsString('bad</b>', $html);
+        $this->assertStringNotContainsString('&lt;b&gt;bad', $html);
+
+        // A flashed message is shown escaped.
+        $html = $this->withSession(['adminError' => '<b>bad</b>'])->get('/admin/approvals')->assertOk()->getContent();
         $this->assertStringNotContainsString('<b>bad</b>', $html);
         $this->assertStringContainsString('&lt;b&gt;bad&lt;/b&gt;', $html);
+    }
+
+    public function test_the_address_shows_only_the_page_name(): void
+    {
+        $this->app['auth']->forgetGuards();
+        $super = $this->admin('Superadmin');
+        // the filter from an old link is kept, the address is cleaned
+        $this->actingAs($super, 'admin')->get('/admin/approvals?category=claims&status=APPROVED')->assertRedirect('/admin/audit-amendments');
+        $this->assertSame(['category' => 'claims', 'status' => 'APPROVED'], session('admin_approvals_view.super'));
+        $html = $this->get('/admin/audit-amendments')->assertOk()->getContent();
+        $this->assertStringContainsString("switchCategory('claims')", $html);
+        // every other address of the page lands on the same clean one
+        foreach (['/admin/audit', '/admin/ceo-approvals', '/admin/approvals'] as $old) {
+            $this->get($old)->assertRedirect('/admin/audit-amendments');
+        }
+        // the menu links straight to it
+        $this->assertStringContainsString('href="'.url('/admin/audit-amendments').'"', $html);
+
+        $this->app['auth']->forgetGuards();
+        $this->actingAs($this->admin('HR Admin'), 'admin')->get('/admin/audit-amendments')->assertRedirect('/admin/approvals');
+        $this->get('/admin/approvals')->assertOk()->assertSee('Executive Approvals');
     }
 }

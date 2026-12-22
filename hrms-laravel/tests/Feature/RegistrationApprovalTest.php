@@ -56,7 +56,7 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         $user = $this->register();
         $this->assertCount(0, $sent());
 
-        $this->approve($user)->assertRedirectContains('/admin/user-management.jsp?success=Registration%20approved');
+        $this->approve($user)->assertRedirectContains('/admin/users?success=Registration%20approved');
         $this->assertCount(1, $sent());
         $mail = $sent()->first()->getOriginalMessage();
         $this->assertSame($user->email, $mail->getTo()[0]->getAddress());
@@ -112,17 +112,25 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         $waiting = app(\App\Services\AdminService::class)->pendingActivations();
         $this->assertGreaterThan(0, $waiting);
 
+        // HR Admin sees the status but cannot approve, and has no Activations page (2026-12-22).
         $this->actingAs($this->admin('HR Admin'), 'admin')->get(route('admin.users.index'))->assertOk()
-            ->assertSee('AWAITING APPROVAL')->assertDontSee(route('admin.users.approve'));
+            ->assertSee('Awaiting approval')->assertDontSee(route('admin.users.approve'));
+        $this->get(route('admin.activations'))->assertRedirect(route('admin.dashboard', ['error' => 'Only Superadmin can review new registrations.']));
 
         $this->app['auth']->forgetGuards();
         $this->actingAs($this->admin('Superadmin'), 'admin');
-        $html = $this->get(route('admin.users.index'))->assertOk()->assertSee(route('admin.users.approve'))->assertDontSee('Coming soon')->getContent();
-        $this->assertLessThan(strpos($html, 'data-email="tech_staff@glosev.com"'), strpos($html, 'data-email="'.$user->email.'"')); // listed first
-        $this->get(route('admin.dashboard'))->assertOk()->assertSee('AWAITING APPROVAL')->assertSee(route('admin.users.approve'));
+        // Users page: a status badge and a Review link to the Activations page, where the approval happens.
+        $this->get(route('admin.users.index'))->assertOk()->assertSee('Awaiting approval')->assertSee(route('admin.activations'))
+            ->assertDontSee(route('admin.users.approve'))->assertDontSee('Coming soon');
+        $html = $this->get(route('admin.activations'))->assertOk()->assertSee('Zzz Waiting')->assertSee(route('admin.users.approve'))->getContent();
+        $this->assertMatchesRegularExpression('/id="nav-activations"\s+aria-current="page"/', $html); // its own menu item is highlighted
+        $this->assertLessThan(strpos($html, 'id="section-code-sent"'), strpos($html, 'Zzz Waiting')); // under "Waiting for your approval"
+        $this->get(route('admin.dashboard'))->assertOk()->assertSee('Zzz Waiting')->assertSee(route('admin.users.approve'));
 
         $this->approve($user);
-        $this->get(route('admin.users.index'))->assertSee('CODE SENT')->assertSee('Resend Code');
+        $html = $this->get(route('admin.activations'))->assertSee('Resend Code')->getContent();
+        $this->assertGreaterThan(strpos($html, 'id="section-code-sent"'), strpos($html, 'Zzz Waiting')); // moved to "Approved, not activated yet"
+        $this->get(route('admin.users.index'))->assertSee('Code sent');
     }
 
     public function test_resending_replaces_the_code_and_active_accounts_are_refused(): void

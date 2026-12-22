@@ -50,8 +50,8 @@
         ['banking', 'BANKING', $pendingBankCount, 'Pending Requests', 'M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10zm4 4v4m4-4v4m4-4v4'],
         ['transfers', 'PENDING TRANSFER', $pendingTransfersCount, 'T-Minus 2 Days', 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
     ];
-    $filters = [['PENDING', 'Pending', 'bg-amber-100 text-amber-800 ring-2 ring-amber-400'], ['APPROVED', 'Approved', 'bg-emerald-100 text-emerald-800 ring-2 ring-emerald-400'],
-        ['REJECTED', 'Rejected', 'bg-red-100 text-red-800 ring-2 ring-red-400'], ['ALL', 'All Records', 'bg-slate-800 text-white ring-2 ring-slate-600']];
+    $filters = [['PENDING', 'Pending', 'bg-primary text-white shadow-sm'], ['APPROVED', 'Approved', 'bg-primary text-white shadow-sm'],
+        ['REJECTED', 'Rejected', 'bg-primary text-white shadow-sm'], ['ALL', 'All Records', 'bg-primary text-white shadow-sm']];
     $conflicts = function (string $key) use ($conflictFlags) { return $conflictFlags[$key] ?? []; };
 @endphp
 
@@ -88,8 +88,8 @@
         <!-- Status Summary Badge -->
         <div class="flex items-center gap-2">
             @if ($isSuperadmin)
-            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-sm">
-                <span class="material-symbols-outlined text-[16px]">admin_panel_settings</span>
+            <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-red-50 text-primary border border-red-200 uppercase tracking-wider shadow-sm">
+                <span class="material-symbols-outlined icon-filled text-[16px]">admin_panel_settings</span>
                 Superadmin Audit Active
             </span>
             @elseif ($totalCeoPending > 0)
@@ -112,8 +112,8 @@
         <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
             <span class="text-xs font-semibold text-gray-400 uppercase tracking-wider mr-1">Status:</span>
             @foreach ($filters as [$code, $label, $activeClass])
-                <a href="{{ route('admin.approvals.index', ['category' => $category, 'status' => $code]) }}"
-                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap {{ $status === $code ? $activeClass : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
+                <a href="{{ route('admin.approvals.index', ['category' => $category, 'status' => $code]) }}" data-status-link="{{ $code }}"
+                   class="px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap {{ $status === $code ? $activeClass : 'bg-white border border-gray-200 text-gray-600 hover:border-red-300 hover:text-primary' }}">
                     {{ $label }}
                 </a>
             @endforeach
@@ -124,12 +124,12 @@
     <div class="flex overflow-x-auto gap-4 pb-4 mb-6 border-b border-gray-200" role="tablist">
         @foreach ($tabs as [$key, $title, $count, $sub, $path])
         <button type="button" onclick="switchCategory('{{ $key }}')" id="tab-{{ $key }}"
-                class="flex-shrink-0 w-48 p-4 text-left {{ $key === 'attendance' ? 'border-2 rounded-xl transition-all duration-200 border-purple-600 bg-purple-50 shadow-sm cursor-pointer' : 'border border-gray-200 rounded-xl bg-white hover:border-purple-300 hover:shadow-md transition-all duration-200 group cursor-pointer' }}">
+                class="flex-shrink-0 w-48 p-4 text-left {{ $key === 'attendance' ? 'border-2 rounded-xl transition-all duration-200 border-primary bg-red-50 shadow-sm cursor-pointer' : 'border border-gray-200 rounded-xl bg-white hover:border-red-300 hover:shadow-md transition-all duration-200 group cursor-pointer' }}">
             <div class="flex justify-between items-center mb-2">
-                <span class="text-sm font-semibold text-gray-500 group-hover:text-purple-700 tab-title">{{ $title }}</span>
-                <svg class="w-5 h-5 text-gray-400 group-hover:text-purple-500 tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $path }}"></path></svg>
+                <span class="text-sm font-semibold text-gray-500 group-hover:text-primary tab-title">{{ $title }}</span>
+                <svg class="w-5 h-5 text-gray-400 group-hover:text-primary tab-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="{{ $path }}"></path></svg>
             </div>
-            <div class="text-2xl font-bold text-gray-700 tab-count">{{ $count }}</div>
+            <div class="text-2xl font-extrabold text-gray-700 tab-count">{{ $count }}</div>
             <div class="text-xs text-gray-400 mt-1 tab-subtitle">{{ $sub }}</div>
         </button>
         @endforeach
@@ -139,14 +139,14 @@
     <div id="section-transfers" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-emerald-600 text-[20px]">payments</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">payments</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Pending Transfer — Approved Cash Advances (T-Minus 2 Days) ({{ $pendingTransfers->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($pendingTransfers->isEmpty())
                 <div class="py-12 text-center">
-                    <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+                    <div class="w-12 h-12 rounded-full bg-red-50 text-primary flex items-center justify-center mx-auto mb-3">
                         <span class="material-symbols-outlined text-2xl">account_balance_wallet</span>
                     </div>
                     <p class="text-sm font-bold text-gray-900">No cash advances requiring transfer today</p>
@@ -167,7 +167,7 @@
                         </thead>
                         <tbody class="divide-y divide-gray-100 text-xs">
                             @foreach ($pendingTransfers as $tr)
-                            <tr class="hover:bg-emerald-50/20 transition-colors">
+                            <tr class="hover:bg-red-50/30 transition-colors">
                                 <td class="px-5 py-3.5 font-bold text-gray-900">{{ $tr->employee_name }}</td>
                                 <td class="px-4 py-3.5 text-gray-600">{{ $tr->department_name }}</td>
                                 <td class="px-4 py-3.5 font-bold text-emerald-700">RM {{ $tr->amount }}</td>
@@ -191,14 +191,14 @@
     <div id="section-attendance" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-purple-600 text-[20px]">schedule</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">schedule</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Attendance Amendment Requests ({{ $attendanceRequests->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($attendanceRequests->isEmpty())
                 <div class="py-12 text-center">
-                    <div class="w-12 h-12 rounded-full bg-purple-50 text-purple-600 flex items-center justify-center mx-auto mb-3">
+                    <div class="w-12 h-12 rounded-full bg-red-50 text-primary flex items-center justify-center mx-auto mb-3">
                         <span class="material-symbols-outlined text-2xl">event_available</span>
                     </div>
                     <p class="text-sm font-bold text-gray-900">No attendance amendment requests found</p>
@@ -231,7 +231,7 @@
                                 $rejected = $processed && str_starts_with((string) $att->amendment_reason, \App\Services\AdminApprovalService::REJECTED_PREFIX);
                                 $reason = ! empty($att->correction_reason) ? $att->correction_reason : (! empty($att->remarks) ? $att->remarks : 'Missed Punch Regularization');
                             @endphp
-                            <tr class="hover:bg-purple-50/20 transition-colors">
+                            <tr class="hover:bg-red-50/30 transition-colors">
                                 <td class="px-5 py-3.5">
                                     <div class="font-bold text-gray-900">{{ $att->employee_name }}</div>
                                     <div class="text-[11px] text-gray-400">{{ $att->department_name }}</div>
@@ -240,7 +240,7 @@
                                 <td class="px-4 py-3.5 font-medium text-gray-900">
                                     @if ($in12) {{ $in12 }} @else <span class="text-gray-400 italic">09:00 AM (Default)</span> @endif
                                 </td>
-                                <td class="px-4 py-3.5 font-medium text-purple-700 font-bold">
+                                <td class="px-4 py-3.5 font-bold text-gray-900">
                                     @if ($out12) {{ $out12 }}
                                     @elseif ($clockOut12) {{ $clockOut12 }}
                                     @else <span class="text-gray-400 italic">06:00 PM (Proposed)</span> @endif
@@ -252,7 +252,7 @@
                                     @elseif ($rejected)
                                         <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800"><span class="w-1.5 h-1.5 rounded-full bg-red-500"></span> Rejected</span>
                                     @else
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800"><span class="w-1.5 h-1.5 rounded-full bg-purple-500 animate-pulse"></span> Pending Review</span>
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold whitespace-nowrap bg-amber-100 text-amber-800"><span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Pending Review</span>
                                     @endif
                                 </td>
                                 <td class="px-5 py-3.5 text-right whitespace-nowrap">
@@ -329,13 +329,13 @@
     <div id="section-claims" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-violet-600 text-[20px]">receipt_long</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">receipt_long</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Expense Claims ({{ $ceoClaims->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoClaims->isEmpty())
-                {!! $emptyCard('violet', 'receipt', 'claims found', 'There are no CEO claims matching status') !!}
+                {!! $emptyCard('red', 'receipt', 'claims found', 'There are no CEO claims matching status') !!}
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
@@ -362,9 +362,9 @@
                                     <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
                                 </td>
                                 <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-violet-50 text-violet-800 border border-violet-200">{{ $cl->claim_type }}</span>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $cl->claim_type }}</span>
                                     @if ($cl->isRoundTrip())
-                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 mt-1 block w-fit">Round Trip</span>
+                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-50 text-primary border border-red-200 uppercase mt-1 block w-fit">Round Trip</span>
                                     @endif
                                     @if ($cl->purchase_date)
                                         <p class="text-[11px] text-gray-400 mt-1">{{ $day($cl->purchase_date) }}</p>
@@ -380,7 +380,7 @@
                                         <p class="text-[11px] text-gray-400">
                                             Distance: <span class="font-bold text-gray-700">{{ $cl->total_distance }} km</span>
                                             @if ($cl->tolls->isNotEmpty())
-                                                &bull; <span class="text-violet-700 font-semibold">{{ $cl->tolls->count() }} Toll(s) itemized</span>
+                                                &bull; <span class="text-primary font-semibold">{{ $cl->tolls->count() }} Toll(s) itemized</span>
                                             @endif
                                         </p>
                                     @else
@@ -436,13 +436,13 @@
     <div id="section-leaves" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-blue-600 text-[20px]">event_note</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">event_note</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Leave Requests ({{ $ceoLeaves->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoLeaves->isEmpty())
-                {!! $emptyCard('blue', 'event_busy', 'leave requests found', 'There are no CEO leave applications matching status') !!}
+                {!! $emptyCard('red', 'event_busy', 'leave requests found', 'There are no CEO leave applications matching status') !!}
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
@@ -469,7 +469,7 @@
                                     <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
                                 </td>
                                 <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">{{ $lr->leave_type }}</span>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $lr->leave_type }}</span>
                                 </td>
                                 <td class="px-4 py-3.5 text-xs text-gray-600">
                                     <p class="font-semibold text-gray-900">{{ $day($lr->start_date) }} &rarr; {{ $day($lr->end_date) }}</p>
@@ -535,13 +535,13 @@
     <div id="section-outstation" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-teal-600 text-[20px]">commute</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">commute</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Outstation Trips ({{ $ceoActivities->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoActivities->isEmpty())
-                {!! $emptyCard('teal', 'travel_explore', 'outstation trips found', 'There are no CEO activity reports matching status') !!}
+                {!! $emptyCard('red', 'travel_explore', 'outstation trips found', 'There are no CEO activity reports matching status') !!}
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
@@ -569,7 +569,7 @@
                                     <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
                                 </td>
                                 <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">{{ $ar->category }}</span>
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $ar->category }}</span>
                                 </td>
                                 <td class="px-4 py-3.5 text-xs text-gray-600">
                                     <p class="font-semibold text-gray-900">{{ $arDate }}</p>
@@ -635,13 +635,13 @@
     <div id="section-statutory" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-indigo-600 text-[20px]">badge</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">badge</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Statutory Change Requests ({{ $statutoryRequests->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($statutoryRequests->isEmpty())
-                {!! $emptyCard('indigo', 'verified_user', 'statutory change requests', 'There are no employee statutory change requests matching status') !!}
+                {!! $emptyCard('red', 'verified_user', 'statutory change requests', 'There are no employee statutory change requests matching status') !!}
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
@@ -715,13 +715,13 @@
     <div id="section-banking" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
-                <span class="material-symbols-outlined icon-filled text-blue-600 text-[20px]">account_balance</span>
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">account_balance</span>
                 <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Banking Details Amendment Requests ({{ $bankRequests->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($bankRequests->isEmpty())
-                {!! $emptyCard('blue', 'account_balance', 'bank detail amendment requests', 'There are no employee bank detail amendment requests matching status') !!}
+                {!! $emptyCard('red', 'account_balance', 'bank detail amendment requests', 'There are no employee bank detail amendment requests matching status') !!}
             @else
                 <div class="overflow-x-auto">
                     <table class="w-full text-left">
@@ -881,7 +881,7 @@
                     <span class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Calculated Distance</span>
                     <div class="flex items-center gap-2">
                         @if ($req->isRoundTrip())
-                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800">Round Trip</span>
+                            <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-red-50 text-primary border border-red-200 uppercase">Round Trip</span>
                         @endif
                         <span class="text-base font-bold text-red-600">{{ $req->total_distance }} KM</span>
                     </div>
@@ -1140,6 +1140,11 @@
             }
         });
 
+        // The status filter keeps the tab that is open. The server stores the choice and shows the clean address.
+        document.querySelectorAll('[data-status-link]').forEach(function(a) {
+            a.href = {{ \Illuminate\Support\Js::from(route('admin.approvals.index')) }} + '?category=' + encodeURIComponent(cat) + '&status=' + encodeURIComponent(a.dataset.statusLink);
+        });
+
         ['attendance', 'claims', 'leaves', 'outstation', 'statutory', 'banking', 'transfers'].forEach(function(t) {
             const btn = document.getElementById('tab-' + t);
             if (!btn) return;
@@ -1149,16 +1154,16 @@
             const sub = btn.querySelector('.tab-subtitle');
 
             if (t === cat) {
-                btn.className = "flex-shrink-0 w-48 p-4 text-left border-2 rounded-xl transition-all duration-200 border-purple-600 bg-purple-50 shadow-sm cursor-pointer";
-                if (title) title.className = "text-sm font-bold text-purple-900 tab-title";
-                if (icon) icon.className = "w-5 h-5 text-purple-600 tab-icon";
-                if (count) count.className = "text-2xl font-black text-purple-700 tab-count";
-                if (sub) sub.className = "text-xs text-purple-600 mt-1 tab-subtitle";
+                btn.className = "flex-shrink-0 w-48 p-4 text-left border-2 rounded-xl transition-all duration-200 border-primary bg-red-50 shadow-sm cursor-pointer";
+                if (title) title.className = "text-sm font-bold text-primary tab-title";
+                if (icon) icon.className = "w-5 h-5 text-primary tab-icon";
+                if (count) count.className = "text-2xl font-extrabold text-gray-900 tab-count";
+                if (sub) sub.className = "text-xs text-red-700/80 mt-1 tab-subtitle";
             } else {
-                btn.className = "flex-shrink-0 w-48 p-4 text-left border border-gray-200 rounded-xl bg-white hover:border-purple-300 hover:shadow-md transition-all duration-200 group cursor-pointer";
-                if (title) title.className = "text-sm font-semibold text-gray-500 group-hover:text-purple-700 tab-title";
-                if (icon) icon.className = "w-5 h-5 text-gray-400 group-hover:text-purple-500 tab-icon";
-                if (count) count.className = "text-2xl font-bold text-gray-700 tab-count";
+                btn.className = "flex-shrink-0 w-48 p-4 text-left border border-gray-200 rounded-xl bg-white hover:border-red-300 hover:shadow-md transition-all duration-200 group cursor-pointer";
+                if (title) title.className = "text-sm font-semibold text-gray-500 group-hover:text-primary tab-title";
+                if (icon) icon.className = "w-5 h-5 text-gray-400 group-hover:text-primary tab-icon";
+                if (count) count.className = "text-2xl font-extrabold text-gray-700 tab-count";
                 if (sub) sub.className = "text-xs text-gray-400 mt-1 tab-subtitle";
             }
         });

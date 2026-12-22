@@ -49,7 +49,8 @@ Details: `BROWSER_TEST_CHECKLIST.md`. *Origin*: **Conversion** = our Laravel ver
 | B101 | Medium | Holidays of other states count as non-working days, e.g. Good Friday and Harvest Festival, so leave on those days is not charged | Java | Remove them once a year in Manage Leave, or keep a list of states to ignore | Yes | S |
 | B95 | Low | **Fixed 22 Dec.** The welcome message after onboarding is not shown | Conversion | Show the message on the dashboard | No | S |
 | B99 | Low | On the attendance page the address lookup often runs before Google Maps has loaded, so "Location Verified (Maps API Offline)" is saved. Retry fixes it | Java | Wait for Maps before looking up the address | Yes | S |
-| B100 | Low | No screen changes an employee's role; only the server side exists | Java | Add a control to User Management, if wanted | Yes | S |
+| B100 | Low | **Fixed 22 Dec.** No screen changed an employee's role; only the server side existed | Java | User Management → Reporting Structure → Change sets the role and supervisor | Yes | S |
+| B102 | Low | **Fixed 22 Dec.** After a single payslip upload from the admin Dashboard the result message was lost (sent as `adminSuccess`, read as `success`) | Java | Found during the admin tidy-up; see the migration plan | No | S |
 
 ## Wave 1: access and permission risks (done)
 
@@ -129,7 +130,7 @@ The rest of this section is the earlier proposal to rename and remove roles and 
 What goes wrong because of it:
 
 1. **CEO has three definitions:** role 6, role 4, or "a Supervisor in Management with no manager" (used at registration).
-2. **"No manager" is treated as CEO level.** The one Finance employee has no manager, so that person's leave and claims go to HR like the CEO's.
+2. **"No manager" is treated as CEO level.** The one Finance employee has no manager, so that person's leave and claims go to HR like the CEO's. **Changed 22 Dec (stakeholders):** staff with no manager are now decided by the CEO; only the CEO tier goes to HR Admin.
 3. **HR has three definitions:** role 3, the HR department, and the HR Admin portal account. Each page checks a different mix. A normal employee in the HR department can open the HR directory, but cannot decide CEO applications.
 4. **HOD is stored as "Supervisor".** Code that looks for a role named "HOD" finds nobody.
 5. **IDs are written into the code** (department 1 = HR, 2 = Finance, 6 = Management).
@@ -157,7 +158,7 @@ In the code, one class would answer "is this person CEO, HOD, HR or Finance?", a
 - **Login does not check the domain.** That is a small change, but three working accounts use gmail.com, two of them Supervisors in Management. They would be locked out, so their e-mail addresses must change first.
 - **Registration approval (done, 21 December 2026):**
   1. The user registers with a `glosev.com` address. The account is locked and no code is sent.
-  2. The Superadmin sees it under **Activations** (listed first in User Management, with a count) and presses **Approve**.
+  2. The Superadmin sees it on the **Activations** page (`/admin/activations` since 22 December 2026; the count is in the menu and on the Dashboard) and presses **Approve**.
   3. The user receives a 6-digit code and a link by e-mail, enters the code, and can sign in.
 
   "Resend Code" sends a new code. The normal Enable button does not work on such an account, so the approval and the code cannot be skipped. If the e-mail cannot be sent, the registration stays waiting.

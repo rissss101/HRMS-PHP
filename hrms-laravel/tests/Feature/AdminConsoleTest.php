@@ -28,12 +28,13 @@ class AdminConsoleTest extends LocalDatabaseTestCase
         $hr = $this->as($this->admin('HR Admin'), 'admin')->get(route('admin.dashboard'))->assertOk()->getContent();
         $this->assertStringContainsString('Executive Approvals', $hr);
         $this->assertStringContainsString('Upload Payslip', $hr);
-        $this->assertStringContainsString('Read-Only', $hr);
 
         $super = $this->as($this->admin('Superadmin'), 'admin')->get(route('admin.dashboard'))->assertOk()->getContent();
         $this->assertStringContainsString('System Governance', $super);
         $this->assertStringNotContainsString('Upload Payslip', $super);
-        $this->assertStringContainsString(route('admin.users.status'), $super);
+        // Tidied 2026-12-22: the staff table and its buttons moved to the Users page; the dashboard links there.
+        $this->assertStringContainsString(route('admin.users.index'), $super);
+        $this->assertStringNotContainsString(route('admin.users.status'), $super);
     }
 
     public function test_status_change_is_superadmin_only_and_uses_the_java_messages(): void
@@ -108,7 +109,7 @@ class AdminConsoleTest extends LocalDatabaseTestCase
 
         $this->as($super, 'admin')->post(route('admin.users.toggle'), [
             'userId' => (string) $target->id, 'status' => 'DISABLED', 'returnUrl' => route('admin.users.index'),
-        ])->assertRedirectContains('/admin/user-management.jsp?success=');
+        ])->assertRedirectContains('/admin/users?success=');
 
         $this->as($super, 'admin')->post(route('admin.users.toggle'), ['status' => 'X'])
             ->assertRedirect(route('admin.dashboard', ['error' => 'Missing userId or status parameter.']));
@@ -123,13 +124,14 @@ class AdminConsoleTest extends LocalDatabaseTestCase
         }
 
         $html = $this->as($this->admin('HR Admin'), 'admin')->get(route('admin.users.index'))->assertOk()->getContent();
-        $this->assertStringContainsString('Read-Only View', $html);
-        $this->assertStringNotContainsString('Click to Enable', $html);
+        $this->assertStringContainsString('Every staff account, read-only.', $html);
+        $this->assertStringNotContainsString(route('admin.users.toggle'), $html);
         $this->assertStringContainsString('Quote O&#039;Test', $html);
 
         $super = $this->as($this->admin('Superadmin'), 'admin')->get(route('admin.users.index'))->assertOk()->getContent();
-        $this->assertStringContainsString('Full Lifecycle Control', $super);
-        $this->assertStringContainsString('Click to Disable', $super);
+        $this->assertStringContainsString('Enable or disable access here', $super);
+        $this->assertStringContainsString(route('admin.users.toggle'), $super);
+        $this->assertStringContainsString('Disable', $super);
     }
 
     public function test_staff_by_department_needs_a_login_and_keeps_the_java_json_keys(): void

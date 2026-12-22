@@ -111,6 +111,8 @@ The test accounts' password was printed when they were created. If you no longer
 | 8.7 | AH | Amend an approved claim and activity | Saved (activity "Amend" shows for SA only) | Pass |
 | 8.8 | AH, SA | Approve a statutory change (AH) and a bank change (SA) | Profile updates. AH gets 403 on bank (known B48) | Pass. HR Admin still sees the bank buttons and gets a 403 page (B48) |
 | 8.9 | SA | Approve and reject attendance amendments | Listed under Approved / Rejected | Pass |
+| 8.12 | SA, AH | Open Audit & Amendments (SA) or Executive Approvals (AH); approve or amend something; pick a tab, then a status | The address stays `/admin/audit-amendments` (SA) or `/admin/approvals` (AH), never with `?category=`, `?status=` or a message; the message still shows; the tab is kept | Pass on 22 Dec (preview copy) |
+| 8.13 | CEO, AH | A staff member with no supervisor applies for leave; open /approvals as the CEO, then Executive Approvals as the HR Admin | The CEO sees it and can decide it; the HR Admin does not see it (only the CEO's own requests) | Not yet checked by you (checked on a preview copy) |
 | 8.10 | SV, CEO | SV applies for leave and tries to approve it; then the CEO approves it (SV reports to the CEO) | "You cannot approve or reject your own application."; the CEO's approval works | Pass |
 | 8.11 | CEO | Open `/approvals` | Direct reports' requests are listed and can be decided | Pass |
 
@@ -146,11 +148,12 @@ The test accounts' password was printed when they were created. If you no longer
 
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
-| 12.1 | SA | Admin dashboard | Totals and employee list | Pass |
+| 12.1 | SA | Admin dashboard, then User Management | Dashboard: totals and new registrations. User Management (`/admin/users`): the staff list | Pass on 21 Dec; layout changed 22 Dec, checked on made-up data only |
 | 12.2 | SA | Deactivate a test employee; try to sign in as them; Activate | Sign-in refused, then works | Pass |
-| 12.3 | SA | Change a test employee's role (then change it back) | Saved | **Skip (B100)**: no screen changes a role. Same in Java |
+| 12.3 | SA | User Management → Reporting Structure → Change: change a test employee's role (then change it back) | Saved; a new Supervisor gets the department's staff under them | Not yet checked by you (B100 fixed 22 Dec; checked on a preview copy) |
 | 12.4 | AH | Try to deactivate someone | No button, or refused (403) | Pass |
-| 12.5 | SA | Sidebar "Activations", press Approve on a new registration | "AWAITING APPROVAL" becomes "CODE SENT"; the code is in the mail log | Pass |
+| 12.5 | SA | Sidebar "Activations" (`/admin/activations`), press Approve on a new registration | It moves from "Waiting for your approval" to "Approved, not activated yet"; the code is in the mail log | Pass on 21 Dec; page new 22 Dec, checked on made-up data only |
+| 12.7 | SA, AH | User Management → Reporting Structure. SA: put someone with waiting requests under another supervisor, then back to nobody; try to pick someone who reports to them | The dialog says where the waiting requests go; they move there; people below them are not offered. AH: no Change button | Not yet checked by you (checked on a preview copy) |
 | 12.6 | New account | Before the approval, try to sign in | "Invalid credentials or disabled account" | Pass |
 
 ## Module 13: Payroll
@@ -202,6 +205,7 @@ The test accounts' password was printed when they were created. If you no longer
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
 | 18.1 | SA | `/admin/performance`; change period, department, category, employees | Charts and table update | Pass |
+| 18.5 | SA | `/admin/performance`: Quarterly + Claims Approved, scroll below the line chart; then try other categories and periods; untick everyone | One bar per ticked employee, highest first, each the person's total for the period (matches the table below), same colour as their line, "Highest: …" tag; follows every filter; with nobody ticked both charts show the same message | Not yet checked by you (redesigned 22 Dec; drawn with local data, not clicked through) |
 | 18.2 | SA | Export PDF | PDF downloads | Pass |
 | 18.3 | SV | Team → Analyze a direct report, then Refresh | Review with strengths and areas to watch; refresh limited to once a minute | Pass |
 | 18.4 | SA | With a real `GEMINI_API_KEY`, refresh a review | A Gemini result, not only the local analysis (never tested yet) | Not tested: it would send staff data to Google. Needs your approval and a real key |

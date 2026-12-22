@@ -43,11 +43,26 @@ class ApprovalController extends Controller
             abort(403, 'Access denied. Admin privileges required.');
         }
 
-        $category = strtolower(trim((string) $this->query($request, 'category')));
+        // Old links (sidebar, e-mails, bookmarks, the status filter) still carry ?category=&status=. Keep the filter in the session
+        // and show the clean address. A message typed into the address is not shown: messages only come from this page's own actions.
+        if ($request->query() !== [] || '/'.ltrim($request->path(), '/') !== self::cleanPath($who['super'])) {
+            if ($request->query() !== []) {
+                $this->remember($who['super'], [
+                    'category' => $this->query($request, 'category'),
+                    'status' => $this->query($request, 'status'),
+                ]);
+            }
+            session()->reflash();
+
+            return redirect(self::cleanPath($who['super']));
+        }
+        $view = (array) session(self::VIEW_KEY.'.'.($who['super'] ? 'super' : 'hr'), []);
+
+        $category = strtolower(trim((string) ($view['category'] ?? '')));
         if ($category === '') {
             $category = $who['super'] ? 'attendance' : 'claims';
         }
-        $status = strtoupper(trim((string) $this->query($request, 'status')));
+        $status = strtoupper(trim((string) ($view['status'] ?? '')));
         if ($status === '') {
             $status = $who['super'] ? 'ALL' : 'PENDING';
         }
@@ -70,8 +85,8 @@ class ApprovalController extends Controller
         }
         $totalCeoPending = $counts['leaves'] + $counts['claims'] + $counts['activities'];
         $transfers = $this->approvals->pendingTransfers();
-        $error = $this->query($request, 'error');
-        $success = $this->query($request, 'success');
+        $error = session('adminError');
+        $success = session('adminSuccess');
 
         return view('admin.approvals.index', [
             'pageTitle' => $who['super'] ? 'Audit & Amendments' : 'Executive Approvals',
@@ -123,7 +138,7 @@ class ApprovalController extends Controller
             'rejectAttendance' => $this->rejectAttendance($request, $admins),
             default => $this->session($admins) === null
                 ? $this->loginRedirect()
-                : redirect()->route('admin.approvals.index', ['error' => 'Invalid approval action specified.']),
+                : $this->landing(['error' => 'Invalid approval action specified.']),
         };
     }
 
@@ -155,35 +170,35 @@ class ApprovalController extends Controller
         }
         $idText = $this->param($request, 'requestId');
         if ($type === null || trim($type) === '' || $idText === null || trim($idText) === '') {
-            return redirect()->route('admin.approvals.index', ['error' => 'Missing required request parameters.']);
+            return $this->landing(['error' => 'Missing required request parameters.']);
         }
         $id = $this->int($idText);
         if ($id === null) {
-            return redirect()->route('admin.approvals.index', ['error' => 'Invalid request ID format.']);
+            return $this->landing(['error' => 'Invalid request ID format.']);
         }
 
         $category = $this->param($request, 'currentCategory');
         $category = $category !== null && trim($category) !== '' ? $category : $type;
 
         if (($refusal = $this->approvals->refusal($type, $id, 0, true)) !== null) {
-            return redirect()->route('admin.approvals.index', ['category' => $category, 'error' => $refusal === 'You can only approve or reject applications of staff who report to you.'
+            return $this->landing(['category' => $category, 'error' => $refusal === 'You can only approve or reject applications of staff who report to you.'
                 ? 'This is not a CEO application. It must be decided by the applicant\'s own supervisor.' : $refusal]);
         }
         if ($this->approvals->isExpired($type, $id)) {
-            return redirect()->route('admin.approvals.index', ['category' => $category, 'status' => 'EXPIRED',
+            return $this->landing(['category' => $category, 'status' => 'EXPIRED',
                 'error' => 'This application has expired and can no longer be approved or rejected.']);
         }
 
         try {
             $done = $approve ? $this->approvals->approve($type, $id, $who['id']) : $this->approvals->reject($type, $id, $who['id']);
         } catch (InsufficientBalanceException $e) {
-            return redirect()->route('admin.approvals.index', ['category' => $category, 'error' => $e->getMessage()]);
+            return $this->landing(['category' => $category, 'error' => $e->getMessage()]);
         }
         if (! $done) {
-            return redirect()->route('admin.approvals.index', ['category' => $category, 'error' => 'Action failed. The record may have already been processed.']);
+            return $this->landing(['category' => $category, 'error' => 'Action failed. The record may have already been processed.']);
         }
 
-        return redirect()->route('admin.approvals.index', ['category' => $category, 'status' => 'PENDING',
+        return $this->landing(['category' => $category, 'status' => 'PENDING',
             'success' => 'CEO '.$type.' request #'.$id.' successfully '.($approve ? 'approved' : 'rejected').'.']);
     }
 
@@ -432,7 +447,40 @@ class ApprovalController extends Controller
             $query['success'] = $success;
         }
 
-        return redirect()->route('admin.approvals.index', $query);
+        return $this->landing($query);
+    }
+
+    /** Session key that remembers the category and status filter, per admin role. */
+    private const VIEW_KEY = 'admin_approvals_view';
+
+    /** The address shown in the browser: only the page name, never the filter or a message (changed on request, see MIGRATION_PLAN). */
+    public static function cleanPath(bool $super): string
+    {
+        return $super ? '/admin/audit-amendments' : '/admin/approvals';
+    }
+
+    /**
+     * Back to the page. Java put category, status and the message in the address; here the filter goes into the session and the
+     * message is flashed, then the browser lands on the clean address. Keys: category, status, error, success.
+     */
+    private function landing(array $values): RedirectResponse
+    {
+        $super = (bool) app(AdminContext::class)->current()?->isSuperadmin();
+        $this->remember($super, $values);
+
+        return redirect(self::cleanPath($super));
+    }
+
+    private function remember(bool $super, array $values): void
+    {
+        $text = fn (string $key) => isset($values[$key]) && is_string($values[$key]) && $values[$key] !== '' ? $values[$key] : null;
+        session()->put(self::VIEW_KEY.'.'.($super ? 'super' : 'hr'), ['category' => $text('category'), 'status' => $text('status')]);
+        if (($error = $text('error')) !== null) {
+            session()->flash('adminError', $error);
+        }
+        if (($success = $text('success')) !== null) {
+            session()->flash('adminSuccess', $success);
+        }
     }
 
     private function query(Request $request, string $name): ?string

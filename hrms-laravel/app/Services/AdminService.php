@@ -55,6 +55,25 @@ class AdminService
     }
 
     /**
+     * New on request (2026-12-22), not in Java: the registrations for the Activations page, newest first.
+     * registration: AWAITING_APPROVAL (the Superadmin has not approved yet) or CODE_SENT (approved, the user has not entered the code).
+     *
+     * @return array<int, object{id: int, full_name: ?string, email: ?string, phone_number: ?string, employment_type: ?string, role_name: ?string, dept_name: ?string, created_at: ?string, registration: string}>
+     */
+    public function registrations(): array
+    {
+        try {
+            return DB::select('SELECT u.id, u.full_name, u.email, u.phone_number, u.employment_type, r.name AS role_name, d.name AS dept_name, u.created_at,
+                CASE WHEN u.activation_code = ? THEN \'AWAITING_APPROVAL\' ELSE \'CODE_SENT\' END AS registration
+                FROM users u LEFT JOIN roles r ON u.role_id = r.id LEFT JOIN departments d ON u.department_id = d.id
+                WHERE u.account_status = \'DISABLED\' AND u.activation_code IS NOT NULL
+                ORDER BY u.created_at DESC, u.id DESC', [User::AWAITING_APPROVAL]);
+        } catch (Throwable) {
+            return [];
+        }
+    }
+
+    /**
      * New on request (2026-12-21): the status buttons cannot switch on an account that was never activated; it needs the
      * approval and the e-mailed code. Null when the change is allowed, otherwise the reason.
      */
