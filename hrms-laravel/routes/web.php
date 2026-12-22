@@ -181,6 +181,7 @@ Route::middleware('auth:web,admin')->controller(PayoutController::class)->group(
     Route::get('/finance/payouts/transaction-claims', 'transactionClaims')->name('payouts.transactionClaims');
     Route::get('/finance/payouts/recent', 'recentTransactions')->name('payouts.recentTransactions');
     Route::post('/finance/payouts', 'process')->name('payouts.process');
+    Route::post('/finance/payouts/block', 'block')->name('payouts.block'); // new: Finance blocks an approved claim's payment
 });
 Route::middleware('auth')->post('/documents/upload', [DocumentUploadController::class, 'store'])->name('documents.upload');
 

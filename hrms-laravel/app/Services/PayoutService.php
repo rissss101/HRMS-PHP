@@ -13,9 +13,12 @@ use LogicException;
 /*
  * Replaces: hrms-java/.../dao/claim/PayoutDAO.java
  * Rules ported as they are. Who may open the page is checked in PayoutController (P1: any staff member may, as in Java).
+ * block() and recentBlocked() are new (stakeholders, 22 Dec 2026): Finance may block the payment of an approved claim.
  */
 class PayoutService
 {
+    public const BLOCK_REASON_MAX = 1000;
+
     public function __construct(private NotificationService $notifications) {}
 
     /** Staff members with claims in AWAITING_PAYOUT, biggest total first. */
@@ -137,5 +140,73 @@ class PayoutService
 
             return PayoutTransaction::findOrFail($id);
         });
+    }
+
+    /**
+     * Finance blocks the payment of approved claims (new, 22 Dec 2026). The same checks as a payout: the claims are
+     * locked, must belong to the staff member and be AWAITING_PAYOUT. They become BLOCKED with the remark, who blocked
+     * them and when. Final: a blocked claim is never paid. The staff member is told by ClaimNotifier (called by the
+     * controller after the commit).
+     *
+     * @param  list<int>  $claimIds
+     * @return array{total:string, claims:list<array{id:int, label:string, amount:string}>}
+     */
+    public function block(int $staffId, array $claimIds, string $reason, int $blockedBy): array
+    {
+        $reason = trim($reason);
+        if ($staffId <= 0 || $claimIds === []) {
+            throw new InvalidArgumentException('A staff member and at least one claim are required.');
+        }
+        if ($reason === '') {
+            throw new InvalidArgumentException('A remark is required to block a payment.');
+        }
+
+        return DB::transaction(function () use ($staffId, $claimIds, $reason, $blockedBy) {
+            $claims = Claim::query()->whereIn('id', $claimIds)->orderBy('id')->lockForUpdate()->get();
+            if ($claims->count() !== count($claimIds)) {
+                throw new InvalidArgumentException('Some claim IDs were not found in the database (expected '.count($claimIds).', found '.$claims->count().')');
+            }
+
+            $total = '0.00';
+            foreach ($claims as $claim) {
+                if ((int) $claim->user_id !== $staffId) {
+                    throw new InvalidArgumentException('Claim #'.$claim->id.' belongs to user '.$claim->user_id.', not '.$staffId);
+                }
+                if (strcasecmp((string) $claim->status, 'AWAITING_PAYOUT') !== 0) {
+                    throw new LogicException('Claim #'.$claim->id.' is not in AWAITING_PAYOUT status (current: '.$claim->status.')');
+                }
+                $total = bcadd($total, (string) ($claim->amount ?? '0'), 2);
+            }
+
+            $marks = implode(',', array_fill(0, count($claimIds), '?'));
+            $updated = DB::update(
+                "UPDATE claims SET status = 'BLOCKED', block_reason = ?, blocked_by = ?, blocked_at = ?
+                 WHERE id IN ($marks) AND status = 'AWAITING_PAYOUT'",
+                [$reason, $blockedBy, now(), ...$claimIds]
+            );
+            if ($updated !== count($claimIds)) {
+                throw new \RuntimeException('Expected to block '.count($claimIds).' claim rows, but updated '.$updated);
+            }
+
+            return [
+                'total' => $total,
+                'claims' => $claims->map(fn (Claim $c) => [
+                    'id' => (int) $c->id, 'label' => $c->typeLabel(), 'amount' => ClaimService::money((string) $c->amount) ?? '0.00',
+                ])->values()->all(),
+            ];
+        });
+    }
+
+    /** Blocked claims, newest block first, for the Finance page. */
+    public function recentBlocked(int $limit): Collection
+    {
+        return Claim::query()->from('claims as c')
+            ->join('users as u', 'c.user_id', '=', 'u.id')
+            ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
+            ->leftJoin('users as b', 'c.blocked_by', '=', 'b.id')
+            ->where('c.status', 'BLOCKED')
+            ->selectRaw("c.*, u.full_name AS employee_name, COALESCE(d.name, 'Unassigned') AS department_name, b.full_name AS blocked_by_name")
+            ->orderByDesc('c.blocked_at')->orderByDesc('c.id')
+            ->limit($limit > 0 ? $limit : 50)->get();
     }
 }

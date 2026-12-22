@@ -31,6 +31,9 @@
         if ($s === 'EXPIRED') {
             return ['<span class="material-symbols-outlined text-[13px]">timer_off</span>', 'Expired', 'bg-slate-100 text-slate-600 border border-slate-300'];
         }
+        if ($kind === 'claim' && $s === 'BLOCKED') { // new (22 Dec 2026): approved, then Finance blocked the payment
+            return ['<span class="material-symbols-outlined text-[13px]">block</span>', 'Payment Blocked', 'bg-red-50 text-primary border border-red-200'];
+        }
 
         return ['<span class="material-symbols-outlined text-[13px]">cancel</span>', 'Rejected', 'bg-red-50 text-primary border border-red-200'];
     };
@@ -796,6 +799,12 @@
 @foreach ($ceoClaims as $req)
 @php $purchase = $req->purchase_date ? $day($req->purchase_date) : null; @endphp
 <div id="claim-body-{{ $req->id }}" class="hidden" data-status="{{ $req->status }}" data-title="{{ $req->typeLabel() }} Details (#{{ $req->id }})">
+    @if ($req->status === 'BLOCKED')
+    <div class="bg-red-50 text-red-800 border-l-4 border-red-500 p-3 text-xs rounded">
+        <p class="font-bold flex items-center gap-1.5"><span class="material-symbols-outlined text-[16px]">block</span>Payment blocked by Finance{{ $req->blocked_at ? ' on '.$req->blocked_at->format('Y-m-d H:i') : '' }}</p>
+        <p class="mt-1 whitespace-pre-line break-words"><span class="font-semibold">Reason:</span> {{ $req->block_reason ?: 'Not given' }}</p>
+    </div>
+    @endif
     @if ($req->last_amended_at)
     <div class="bg-amber-50 text-amber-800 border-l-4 border-amber-400 p-2 text-xs rounded">
         Amended by Admin on <span class="font-semibold">{{ substr($req->last_amended_at->format('Y-m-d H:i:s'), 0, 16) }}</span> &mdash; Reason: <span class="font-semibold">{{ ! empty($req->amendment_reason) ? $req->amendment_reason : 'N/A' }}</span>

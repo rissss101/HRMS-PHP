@@ -89,7 +89,7 @@ class AdminApprovalService
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('c.id, c.user_id, u.full_name AS employee_name, d.name AS department_name, c.claim_type, c.amount, c.remarks, c.status,
                 c.receipt_url, c.purchase_date, c.proposed_date, c.origin, c.destination, c.location, c.total_distance,
-                c.created_at, c.last_amended_by, c.last_amended_at, c.amendment_reason');
+                c.created_at, c.last_amended_by, c.last_amended_at, c.amendment_reason, c.block_reason, c.blocked_at');
         if ($ceoOnly) {
             $query->whereRaw($this->ceoCondition());
         }

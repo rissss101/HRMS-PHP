@@ -534,6 +534,7 @@ Conventions for all modules:
 
 - Receipt mandatory: pdf, png, jpg, jpeg, webp.
 - One transaction with `FOR UPDATE` (`dao/claim/PayoutDAO.java:157`): claims must be `AWAITING_PAYOUT` and belong to the staff member; insert the payout, set `COMPLETED`, notify `PAYOUT_PROCESSED`.
+- **New, 22 Dec 2026 (stakeholders): Finance may block the payment** of a claim awaiting payout, with a required remark. The claim becomes `BLOCKED` (final, never paid). See "Blocked payments".
 - Access: any admin session, Finance department (2), `role_id` 1/2/3, or CEO/Boss/Super Admin/HR. **Role 1 is ordinary staff** (S1).
 
 ### Module: 10. Dashboard
@@ -1618,6 +1619,28 @@ The rule lives in one place, `app/Services/ApproverRules.php`, and everything th
 Files: `app/Services/ApproverRules.php`, `app/Services/ReportingStructureService.php`, `resources/views/admin/reporting-structure.blade.php`, `resources/views/admin/partials/users-switch.blade.php` (new); `UserController` (`structure`, `changeReporting`), `routes/web.php`, `ApprovalService`, `AdminApprovalService`, `FileAccessService`, `RecipientResolver`, `LeaveNotifier`, `admin/user-management.blade.php` (changed). No database change.
 
 Tests: `tests/Feature/ReportingStructureTest.php` (7). Three older tests used "a staff member with no supervisor" as their CEO; they now use a CEO-tier person, and the e-mail test checks all three routes. 255 tests pass. In Chrome on a throw-away copy with made-up people (deleted afterwards): the CEO's queue held a no-supervisor employee's two waiting leaves; after "Change" put her under a head of department, both moved to that person's queue and left the CEO's; the dialog's preview said so beforehand; loops and disabled people are not offered; HR Admin has no Change button; phone size. After the tidy-up (same day): columns checked to line up with their headings at 1440 and 1280 px, the filter cards, search and empty message work, no script errors.
+
+## Blocked payments (22 December 2026)
+
+**New requirement from the stakeholders, not in the Java system.** Finance may block the payment of a claim the supervisor already approved (status `AWAITING_PAYOUT`), for example when the receipt does not match. The user chose: store it on the claims table, blocking is final, and the staff member is told in HRMS and by e-mail.
+
+**Database (approved by the user; additive, nothing removed).** `claims.status` gains the value `BLOCKED`; new columns `claims.block_reason` (TEXT), `claims.blocked_by` (INT, the Finance user) and `claims.blocked_at` (TIMESTAMP). Applied with `php artisan hrms:add-payment-block` (safe to run again; `--dry-run` shows the SQL). Run on `hrms_db_laravel` on 22 Dec 2026 after a full backup (`storage/app/private/backups/hrms_db_laravel_before_payment_block_20261222.sql`); the claim counts per status were the same before and after. **Run the same command on the live server when this is deployed.** The Java database `hrms` was not changed.
+
+Rules:
+- Finance department staff only, like payouts. Admin logins and other staff are refused (403).
+- One or more claims of one staff member, selected on the payout page like a payout. All or nothing: every claim must belong to that person and be `AWAITING_PAYOUT` (rows are locked), otherwise nothing changes and Finance sees "Payment was not blocked. One or more selected claims are no longer awaiting payout. Please reload the page and try again."
+- The remark is required (up to 1000 characters): "A remark is required to block a payment, so the staff member knows why it was not released."
+- Final: a blocked claim leaves the payout lists and cannot be paid. There is no "release". Like a rejected claim, it no longer counts against the medical claim limit or in the Performance Summary totals (those count only pending, approved, awaiting-payout and completed claims).
+- The staff member gets an in-app notice (`PAYOUT_BLOCKED`, "Claim Payment Blocked", with the claim numbers, total and remark) and an e-mail with the remark, each claim and the total.
+
+Where it shows:
+- Finance payout page: a "Block Payment" button next to "Process Payout" (needs a selection), a dialog with the required remark and a warning that it is final, and a "Blocked Payments" tab (newest 50: claim, staff member, amount, remark, who blocked it, when). Finance can still open the receipts of blocked claims.
+- Staff claims page: a red "Payment Blocked" badge with the remark under it, a "Payment Blocked" filter, and the remark at the top of Details.
+- Team page (supervisor), Global History and Audit & Amendments: the status "BLOCKED" / "Payment Blocked", with the remark in the details where the page has them. Audit & Amendments does not allow amending a blocked claim.
+
+Files: `app/Console/Commands/AddPaymentBlock.php`, `tests/Feature/PayoutBlockTest.php` (new); `PayoutController` (`block`), `PayoutService` (`block`, `recentBlocked`), `ClaimNotifier` (`paymentBlocked`), `Claim` model, `FileAccessService`, `TeamService`, `AdminApprovalService`, `routes/web.php` (`POST /finance/payouts/block`, `payouts.block`), `finance/payouts`, `claim/_row`, `claim/index`, `team/index`, `admin/history`, `admin/approvals/index`, `public/assets/js/details-modal.js`.
+
+Tests: `PayoutBlockTest` (6): block with remark, notice and e-mail; remark required and length; only awaiting-payout claims of that person, all or nothing; final (cannot be paid, not listed); Finance only; the pages show it, escaped. 261 tests pass. In Chrome on a throw-away copy with made-up people (deleted afterwards): Finance blocked 2 of 3 claims; an empty remark was refused; the toast, the remaining claim and the Blocked Payments tab were right; the staff member saw the badge, the remark, the filter and the Details box; the notice and the e-mail carried the remark.
 
 ## Open questions
 

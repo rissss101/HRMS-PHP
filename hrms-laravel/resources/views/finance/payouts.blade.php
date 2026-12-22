@@ -12,7 +12,7 @@
 @endphp
 
 @push('head')
-    <meta name="payout-urls" content="{{ json_encode(['claims' => route('payouts.staffClaims'), 'process' => route('payouts.process'), 'index' => route('payouts.index'), 'uploads' => url('/Upload').'/']) }}" />
+    <meta name="payout-urls" content="{{ json_encode(['claims' => route('payouts.staffClaims'), 'process' => route('payouts.process'), 'block' => route('payouts.block'), 'index' => route('payouts.index'), 'uploads' => url('/Upload').'/']) }}" />
     <link rel="stylesheet" href="{{ asset('assets/css/details-modal.css') }}" />
     <style>
         .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
@@ -75,6 +75,11 @@
         <button type="button" id="tabRecentHistory" onclick="switchMainTab('history')" class="pb-3 border-b-2 border-transparent text-gray-500 hover:text-gray-900 flex items-center gap-2">
             <span class="material-symbols-outlined text-lg">history</span>
             Recent Payout History &amp; Receipts
+        </button>
+        <button type="button" id="tabBlocked" onclick="switchMainTab('blocked')" class="pb-3 border-b-2 border-transparent text-gray-500 hover:text-gray-900 flex items-center gap-2">
+            <span class="material-symbols-outlined text-lg">block</span>
+            Blocked Payments
+            @if ($blockedClaims->isNotEmpty())<span class="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-700 font-bold">{{ $blockedClaims->count() }}</span>@endif
         </button>
     </div>
 
@@ -216,6 +221,12 @@
             </div>
             <div class="flex items-center gap-3 w-full sm:w-auto">
                 <button type="button" onclick="clearClaimSelection()" class="px-4 py-2 rounded-xl text-xs font-semibold text-gray-300 hover:text-white hover:bg-gray-800 transition-colors">Clear Selection</button>
+                <button type="button" id="btnOpenBlockModal" onclick="openBlockModal()" disabled
+                        class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-red-400/60 text-red-300 hover:bg-red-500/10 hover:text-red-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm transition-all"
+                        title="Do not pay the selected claims, and tell the staff member why">
+                    <span class="material-symbols-outlined text-lg">block</span>
+                    <span>Block Payment</span>
+                </button>
                 <button type="button" id="btnOpenProcessModal" onclick="openPayoutModal()" disabled
                         class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-primary hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md transition-all">
                     <span class="material-symbols-outlined text-lg">check_circle</span>
@@ -275,6 +286,112 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+    </div>
+
+    <!-- VIEW: BLOCKED PAYMENTS (new, 22 Dec 2026) -->
+    <div id="viewBlocked" class="hidden space-y-4">
+        <div class="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+            <div class="p-5 border-b border-gray-200">
+                <h2 class="text-base font-bold text-gray-900">Blocked Payments</h2>
+                <p class="text-xs text-gray-500">Approved claims whose payment Finance has blocked. Blocking is final: these claims will not be paid. The staff member sees the remark.</p>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-sm" id="blockedTable">
+                    <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
+                        <tr>
+                            <th class="py-3.5 px-6">Claim</th>
+                            <th class="py-3.5 px-6">Staff Member</th>
+                            <th class="py-3.5 px-6 text-right">Amount (RM)</th>
+                            <th class="py-3.5 px-6">Remark</th>
+                            <th class="py-3.5 px-6">Blocked By</th>
+                            <th class="py-3.5 px-6">Date Blocked</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @forelse ($blockedClaims as $bc)
+                        <tr class="hover:bg-slate-50 transition-colors align-top">
+                            <td class="py-4 px-6">
+                                <div class="font-mono font-bold text-xs text-gray-700">#{{ $bc->id }}</div>
+                                <div class="text-xs text-gray-500">{{ $bc->typeLabel() }}</div>
+                            </td>
+                            <td class="py-4 px-6">
+                                <div class="font-semibold text-gray-900">{{ $bc->employee_name }}</div>
+                                <div class="text-xs text-gray-500">{{ $bc->department_name }}</div>
+                            </td>
+                            <td class="py-4 px-6 text-right font-black text-gray-900 whitespace-nowrap">RM {{ $money($bc->amount) }}</td>
+                            <td class="py-4 px-6 text-xs text-gray-700 max-w-sm whitespace-pre-line break-words">{{ $bc->block_reason }}</td>
+                            <td class="py-4 px-6 text-xs text-gray-700">{{ $bc->blocked_by_name ?? '—' }}</td>
+                            <td class="py-4 px-6 text-xs text-gray-500 whitespace-nowrap">{{ $bc->blocked_at?->format('Y-m-d H:i') ?? '—' }}</td>
+                        </tr>
+                        @empty
+                        <tr><td colspan="6" class="py-12 text-center text-gray-400">No payments have been blocked.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- BLOCK PAYMENT MODAL (new, 22 Dec 2026): the remark is required -->
+    <div id="blockModal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="blockModalHeading">
+        <div class="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-gray-100 flex flex-col max-h-[90vh]">
+            <div class="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-slate-50">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-2xl bg-red-50 text-primary flex items-center justify-center"><span class="material-symbols-outlined icon-filled text-2xl">block</span></div>
+                    <div>
+                        <h3 class="text-base font-bold text-gray-900" id="blockModalHeading">Block Payment</h3>
+                        <p class="text-xs text-gray-500">The selected claim(s) will not be paid</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeBlockModal()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-400 hover:text-gray-600 transition-colors">
+                    <span class="material-symbols-outlined text-lg">close</span>
+                </button>
+            </div>
+
+            <form id="blockForm" onsubmit="submitBlock(event)" class="flex-1 overflow-y-auto p-6 space-y-5" novalidate>
+                @csrf
+                <input type="hidden" id="blockStaffId" name="staffId" value="" />
+                <input type="hidden" id="blockClaimIds" name="claimIds" value="" />
+
+                <div class="bg-gray-50 rounded-2xl p-4 border border-gray-200 space-y-3">
+                    <div class="flex items-center justify-between pb-3 border-b border-gray-200 text-xs">
+                        <span class="text-gray-500">Staff Member</span>
+                        <span class="font-bold text-gray-900 text-sm" id="blockStaffName">Employee Name</span>
+                    </div>
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-xs font-bold uppercase tracking-wider text-gray-500" id="blockScope">0 Claims</span>
+                        <span class="text-2xl font-black text-gray-900" id="blockTotalAmount">RM 0.00</span>
+                    </div>
+                </div>
+
+                <div class="max-h-32 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100 text-xs" id="blockClaimsList"></div>
+
+                <div>
+                    <label for="blockReason" class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">Remark for the staff member <span class="text-red-500">*</span></label>
+                    <textarea id="blockReason" name="reason" rows="4" maxlength="{{ \App\Services\PayoutService::BLOCK_REASON_MAX }}" required
+                              placeholder="Explain why the payment is blocked, e.g. the receipt does not match the amount claimed."
+                              class="w-full rounded-xl border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                              oninput="onBlockReasonInput()"></textarea>
+                    <div class="mt-1 flex items-center justify-between text-[11px]">
+                        <span id="blockReasonError" class="text-red-600 font-semibold hidden">A remark is required so the staff member knows why.</span>
+                        <span class="text-gray-400 ml-auto"><span id="blockReasonCount">0</span> / {{ \App\Services\PayoutService::BLOCK_REASON_MAX }}</span>
+                    </div>
+                </div>
+
+                <div class="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2">
+                    <span class="material-symbols-outlined text-base shrink-0 mt-0.5 text-red-600">warning</span>
+                    <span><strong>This is final.</strong> Blocked claims are marked BLOCKED and can no longer be paid. The staff member is notified in HRMS and by e-mail, with your remark.</span>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-3 border-t border-gray-100">
+                    <button type="button" onclick="closeBlockModal()" class="px-5 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">Cancel</button>
+                    <button type="submit" id="btnConfirmBlock" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary hover:bg-red-700 text-white text-xs font-bold shadow-md transition-all">
+                        <span class="material-symbols-outlined text-sm">block</span>
+                        <span>Block Payment</span>
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 
@@ -371,20 +488,18 @@
         const viewStaff = document.getElementById('view1StaffList');
         const viewClaims = document.getElementById('view2ClaimSelection');
         const viewHist = document.getElementById('viewRecentHistory');
+        const tabBlocked = document.getElementById('tabBlocked');
+        const viewBlocked = document.getElementById('viewBlocked');
+        const on = 'pb-3 border-b-2 border-primary text-primary flex items-center gap-2';
+        const off = 'pb-3 border-b-2 border-transparent text-gray-500 hover:text-gray-900 flex items-center gap-2';
 
-        if (tab === 'pending') {
-            tabPending.className = 'pb-3 border-b-2 border-primary text-primary flex items-center gap-2';
-            tabHistory.className = 'pb-3 border-b-2 border-transparent text-gray-500 hover:text-gray-900 flex items-center gap-2';
-            viewStaff.classList.remove('hidden');
-            viewClaims.classList.add('hidden');
-            viewHist.classList.add('hidden');
-        } else {
-            tabPending.className = 'pb-3 border-b-2 border-transparent text-gray-500 hover:text-gray-900 flex items-center gap-2';
-            tabHistory.className = 'pb-3 border-b-2 border-primary text-primary flex items-center gap-2';
-            viewStaff.classList.add('hidden');
-            viewClaims.classList.add('hidden');
-            viewHist.classList.remove('hidden');
-        }
+        tabPending.className = tab === 'pending' ? on : off;
+        tabHistory.className = tab === 'history' ? on : off;
+        tabBlocked.className = tab === 'blocked' ? on : off;
+        viewStaff.classList.toggle('hidden', tab !== 'pending');
+        viewClaims.classList.add('hidden');
+        viewHist.classList.toggle('hidden', tab !== 'history');
+        viewBlocked.classList.toggle('hidden', tab !== 'blocked');
     }
 
     // ── View 1: Search / Filter ─────────────────────────────────────────
@@ -590,6 +705,7 @@
         document.getElementById('barSelectedCount').textContent = count + (count === 1 ? ' Claim Selected' : ' Claims Selected');
         document.getElementById('barSelectedTotal').textContent = 'RM ' + sum.toFixed(2);
         document.getElementById('btnOpenProcessModal').disabled = (count === 0);
+        document.getElementById('btnOpenBlockModal').disabled = (count === 0);
     }
 
     // ── View 3: Modal & Receipt Upload ──────────────────────────────────
@@ -711,6 +827,104 @@
             showToast('Network or server error while executing payout.', 'error');
         });
     }
+
+    // ── Block Payment (new, 22 Dec 2026): the remark is required ─────────
+    function openBlockModal() {
+        if (selectedClaimIds.size === 0) return;
+        let sum = 0.00;
+        const list = document.getElementById('blockClaimsList');
+        list.innerHTML = '';
+        currentStaff.claims.forEach(c => {
+            if (!selectedClaimIds.has(c.id)) return;
+            sum += parseFloat(c.amount) || 0;
+            const div = document.createElement('div');
+            div.className = 'p-2.5 flex items-center justify-between bg-white';
+            div.innerHTML =
+                '<div><span class="font-bold text-gray-800">#' + Number(c.id) + '</span> ' +
+                '<span class="text-gray-500 font-medium ml-1">' + esc(c.claimTypeLabel || c.claimType) + '</span>' +
+                '<div class="text-[11px] text-gray-400">' + esc(c.purchaseDate || c.proposedDate || 'No date') + '</div></div>' +
+                '<div class="font-bold text-gray-900">RM ' + parseFloat(c.amount).toFixed(2) + '</div>';
+            list.appendChild(div);
+        });
+        const count = selectedClaimIds.size;
+        document.getElementById('blockModalHeading').textContent = count === 1 ? 'Block Payment of 1 Claim' : 'Block Payment of ' + count + ' Claims';
+        document.getElementById('blockStaffName').textContent = currentStaff.name + ' (' + currentStaff.dept + ')';
+        document.getElementById('blockScope').textContent = count + (count === 1 ? ' claim' : ' claims');
+        document.getElementById('blockTotalAmount').textContent = 'RM ' + sum.toFixed(2);
+        document.getElementById('blockStaffId').value = currentStaff.id;
+        document.getElementById('blockClaimIds').value = Array.from(selectedClaimIds).join(',');
+        const reason = document.getElementById('blockReason');
+        reason.value = '';
+        onBlockReasonInput();
+        document.getElementById('blockReasonError').classList.add('hidden');
+        document.getElementById('blockModal').classList.remove('hidden');
+        setTimeout(() => reason.focus(), 50);
+    }
+
+    function closeBlockModal() {
+        document.getElementById('blockModal').classList.add('hidden');
+    }
+
+    function onBlockReasonInput() {
+        const reason = document.getElementById('blockReason');
+        document.getElementById('blockReasonCount').textContent = reason.value.length;
+        if (reason.value.trim() !== '') {
+            document.getElementById('blockReasonError').classList.add('hidden');
+            reason.classList.remove('border-red-500');
+        }
+    }
+
+    function resetBlockButton() {
+        const btn = document.getElementById('btnConfirmBlock');
+        btn.disabled = false;
+        btn.innerHTML = '<span class="material-symbols-outlined text-sm">block</span> <span>Block Payment</span>';
+    }
+
+    function submitBlock(event) {
+        event.preventDefault();
+        const reason = document.getElementById('blockReason');
+        if (reason.value.trim() === '') {
+            document.getElementById('blockReasonError').classList.remove('hidden');
+            reason.classList.add('border-red-500');
+            reason.focus();
+            return;
+        }
+        const btn = document.getElementById('btnConfirmBlock');
+        btn.disabled = true;
+        btn.innerHTML = '<span class="material-symbols-outlined text-sm animate-spin">refresh</span> Blocking...';
+
+        fetch(PAYOUT_URLS.block, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF_TOKEN },
+            body: new FormData(document.getElementById('blockForm'))
+        })
+        .then(res => res.json())
+        .then(data => {
+            resetBlockButton();
+            if (data.success) {
+                closeBlockModal();
+                showToast(data.message || 'Payment blocked.', 'success');
+                // as after a payout: the blocked claims leave the list; when none are left the page reloads
+                currentStaff.claims = currentStaff.claims.filter(c => !selectedClaimIds.has(c.id));
+                selectedClaimIds.clear();
+                renderClaimsTable(currentStaff.claims);
+                if (currentStaff.claims.length === 0) {
+                    setTimeout(() => { window.location.href = PAYOUT_URLS.index; }, 1500);
+                }
+            } else {
+                showToast(data.error || 'The payment could not be blocked.', 'error');
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            resetBlockButton();
+            showToast('Network or server error while blocking the payment.', 'error');
+        });
+    }
+
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !document.getElementById('blockModal').classList.contains('hidden')) closeBlockModal();
+    });
 
     // ── Toast Notifications ─────────────────────────────────────────────
     function showToast(msg, type) {

@@ -155,6 +155,7 @@
                         <option value="COMPLETED">Completed</option>
                         <option value="PENDING">Pending</option>
                         <option value="REJECTED">Rejected</option>
+                        <option value="BLOCKED">Payment Blocked</option>
                         <option value="PRESENT">Present</option>
                         <option value="LATE">Late</option>
                         <option value="EXPIRED">Expired</option>
@@ -308,7 +309,7 @@
                                         <td class="py-3 px-4 max-w-xs truncate" title="{{ $cl->remarks }}">{{ $cl->remarks ?: '—' }}</td>
                                         <td class="py-3 px-4 text-center whitespace-nowrap">
                                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border
-                                                {{ match ($cl->status) { 'COMPLETED', 'APPROVED' => 'bg-green-50 text-green-700 border-green-200', 'REJECTED' => 'bg-red-50 text-red-700 border-red-200', 'EXPIRED' => 'bg-gray-100 text-gray-600 border-gray-200', default => 'bg-amber-50 text-amber-700 border-amber-200' } }}">
+                                                {{ match ($cl->status) { 'COMPLETED', 'APPROVED' => 'bg-green-50 text-green-700 border-green-200', 'REJECTED', 'BLOCKED' => 'bg-red-50 text-red-700 border-red-200', 'EXPIRED' => 'bg-gray-100 text-gray-600 border-gray-200', default => 'bg-amber-50 text-amber-700 border-amber-200' } }}">
                                                 {{ $cl->status }}
                                             </span>
                                         </td>

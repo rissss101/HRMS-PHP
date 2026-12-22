@@ -47,7 +47,8 @@
         receiptBtn:'gdm-btn appearance-none inline-flex items-center gap-xs no-underline',
         attachLink:'inline-flex items-center gap-xs text-primary font-medium hover:underline text-body-md',
         warning:   'bg-amber-50 text-amber-800 border border-amber-300 text-xs px-2.5 py-1 rounded-md flex items-center gap-1.5',
-        notice:    'bg-amber-50 text-amber-800 border-l-4 border-amber-400 p-2 text-xs rounded'
+        notice:    'bg-amber-50 text-amber-800 border-l-4 border-amber-400 p-2 text-xs rounded',
+        blocked:   'bg-red-50 text-red-800 border-l-4 border-red-500 p-3 text-xs rounded'
     };
 
     // ── Small helpers ───────────────────────────────────────────────────────────
@@ -103,6 +104,7 @@
         awaiting_payout:      { label: 'Awaiting Payout',      tone: 'indigo' },
         completed:            { label: 'Paid / Completed',     tone: 'emerald' },
         rejected:             { label: 'Rejected',             tone: 'red' },
+        blocked:              { label: 'Payment Blocked',      tone: 'red' },
         expired:              { label: 'Expired',              tone: 'slate' }
     };
 
@@ -317,7 +319,7 @@
      * Body for any claim. d = {employee, employeeSub, conflicts[], type, typeLabel, amount, date, dateLabel,
      *   remarks, status, location, receipt, payoutReceipt, origin, destination, distance, tripType, tripBreakdown,
      *   tolls[{name,amount}], items[{category,description,amount}], approvedAt, escalation,
-     *   amendedAt, amendedReason, uploadsBase, map}
+     *   amendedAt, amendedReason, blockedAt, blockedReason, uploadsBase, map}
      * Order follows the Approval page: employee, date + amount, remarks, items / mileage, receipt.
      */
     function claimBody(d) {
@@ -325,6 +327,15 @@
         var isAdvance = type === 'ADVANCE' || type === 'CASH_ADV';
         var html = '';
 
+        // Finance blocked the payment (new, 22 Dec 2026): the remark tells the staff member why
+        if (String(d.status || '').toUpperCase() === 'BLOCKED' || has(d.blockedReason)) {
+            html += '<div class="' + K.blocked + '"><p class="font-bold flex items-center gap-1.5">' +
+                    '<span class="material-symbols-outlined text-[16px]">block</span>Payment blocked by Finance' +
+                    (has(d.blockedAt) ? ' on ' + esc(String(d.blockedAt).trim()) : '') + '</p>' +
+                    '<p class="mt-1 whitespace-pre-line break-words"><span class="font-semibold">Reason:</span> ' +
+                    esc(has(d.blockedReason) ? String(d.blockedReason).trim() : 'Not given') + '</p>' +
+                    '<p class="mt-1 text-red-700/80">This claim will not be paid.</p></div>';
+        }
         if (has(d.amendedAt)) {
             html += h.notice('Amended by Admin on <span class="font-semibold">' + esc(String(d.amendedAt).trim()) + '</span> &mdash; Reason: ' +
                              '<span class="font-semibold">' + esc(has(d.amendedReason) ? String(d.amendedReason).trim() : 'Administrative adjustment') + '</span>');

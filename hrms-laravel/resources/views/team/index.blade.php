@@ -471,6 +471,7 @@
                         <option value="APPROVED">Approved</option>
                         <option value="REJECTED">Rejected</option>
                         <option value="COMPLETED">Completed</option>
+                        <option value="BLOCKED">Payment Blocked</option>
                         <option value="INCOMPLETE">Incomplete</option>
                         <option value="EXPIRED">Expired</option>
                         <option value="PRESENT">Present</option>
@@ -681,7 +682,7 @@
                                 ])->values()->all() : [], JSON_UNESCAPED_UNICODE);
                                 $statusCss = match ($cl->status) {
                                     'COMPLETED' => 'bg-green-50 text-green-700 border border-green-200',
-                                    'REJECTED' => 'bg-red-50 text-red-700 border border-red-200',
+                                    'REJECTED', 'BLOCKED' => 'bg-red-50 text-red-700 border border-red-200',
                                     'INCOMPLETE' => 'bg-orange-50 text-orange-700 border border-orange-200',
                                     'EXPIRED' => 'bg-slate-100 text-slate-500 border border-slate-200',
                                     default => 'bg-amber-50 text-amber-700 border border-amber-200',
@@ -714,6 +715,8 @@
                                             data-status="{{ $cl->status }}"
                                             data-date="{{ $purchase }}"
                                             data-receipt="{{ $cl->receipt_url }}"
+                                            data-blocked-at="{{ $cl->blocked_at?->format('Y-m-d H:i') }}"
+                                            data-blocked-reason="{{ $cl->block_reason }}"
                                             data-items="{{ $itemsJson }}"
                                             onclick="openClaimModal(this)">
                                         View Details
@@ -1311,6 +1314,7 @@
                 employee: btn.getAttribute('data-emp'), type: btn.getAttribute('data-type'), typeLabel: typeLabel,
                 amount: btn.getAttribute('data-amount'), date: btn.getAttribute('data-date'), status: status,
                 remarks: btn.getAttribute('data-remarks'), receipt: btn.getAttribute('data-receipt'),
+                blockedAt: btn.getAttribute('data-blocked-at'), blockedReason: btn.getAttribute('data-blocked-reason'),
                 items: items, mileage: false, uploadsBase: TEAM_UPLOADS
             }) + TEAM_READONLY_NOTE
         });

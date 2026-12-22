@@ -25,6 +25,7 @@ class Claim extends Model
         'stage1_approved_at' => 'datetime',
         'created_at' => 'datetime',
         'last_amended_at' => 'datetime',
+        'blocked_at' => 'datetime',
         'last_escalation_date' => 'date',
         'escalation_level' => 'integer',
     ];
@@ -51,6 +52,12 @@ class Claim extends Model
     }
 
     /** Still waiting for the first decision, so no advance receipt can be handed in yet (B8). */
+    /** Finance blocked the payment (final): block_reason says why. */
+    public function isPaymentBlocked(): bool
+    {
+        return strtoupper((string) $this->status) === 'BLOCKED';
+    }
+
     public function isBeforeApproval(): bool
     {
         return in_array(strtoupper((string) $this->status), ['PENDING', 'PENDING_SV'], true);

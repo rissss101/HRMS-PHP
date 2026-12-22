@@ -74,7 +74,7 @@ class FileAccessService
     {
         [$match, $bindings] = $this->pointsTo('t.receipt_url', $path);
 
-        return DB::selectOne("SELECT 1 AS found FROM claims t WHERE t.status IN ('AWAITING_PAYOUT', 'COMPLETED') AND $match LIMIT 1", $bindings) !== null;
+        return DB::selectOne("SELECT 1 AS found FROM claims t WHERE t.status IN ('AWAITING_PAYOUT', 'COMPLETED', 'BLOCKED') AND $match LIMIT 1", $bindings) !== null;
     }
 
     /**

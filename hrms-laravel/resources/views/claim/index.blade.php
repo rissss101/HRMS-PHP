@@ -779,6 +779,7 @@
                         <option value="awaiting_payout">Awaiting Payout</option>
                         <option value="completed">Paid / Completed</option>
                         <option value="rejected">Rejected</option>
+                        <option value="blocked">Payment Blocked</option>
                         <option value="expired">Expired</option>
                     </select>
                 </div>
@@ -1259,6 +1260,8 @@
                 escalation:    btn.getAttribute('data-escalation'),
                 amendedAt:     btn.getAttribute('data-amended-at'),
                 amendedReason: btn.getAttribute('data-amended-reason'),
+                blockedAt:     btn.getAttribute('data-blocked-at'),
+                blockedReason: btn.getAttribute('data-blocked-reason'),
                 items:         items,
                 tolls:         tolls,
                 uploadsBase:   '{{ rtrim(url('/uploads'), '/') }}/'

@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Models\Claim;
 use App\Models\User;
 use App\Services\AdminContext;
+use App\Services\ClaimNotifier;
 use App\Services\ClaimService;
 use App\Services\FileVault;
 use App\Services\PayoutService;
@@ -26,6 +27,7 @@ use Throwable;
  * Access (changed on request, 2026-12-16, P1): Finance department staff only. Admin logins (including a Superadmin who
  * signed in through the staff login) and every other staff member are refused.
  * JSON keys: kept as the Java camelCase names (claimType, receiptUrl, ...) so the page script is unchanged.
+ * block() is new (stakeholders, 22 Dec 2026): Finance blocks the payment of approved claims, with a required remark.
  */
 class PayoutController extends Controller
 {
@@ -53,6 +55,7 @@ class PayoutController extends Controller
                 'pageTitle' => 'Finance Payouts',
                 'staffList' => $this->payouts->staffWithPendingPayouts(),
                 'recentTransactions' => $this->payouts->recent(10),
+                'blockedClaims' => $this->payouts->recentBlocked(50),
                 'mapsKey' => (string) config('services.google.maps_key'),
                 'toast' => $this->queryString($request, 'success') ?? $this->queryString($request, 'error'),
                 'toastType' => $this->queryString($request, 'success') !== null ? 'success' : 'error',
@@ -151,17 +154,7 @@ class PayoutController extends Controller
         }
         $staffId = (int) trim($staffText);
 
-        // claimIds: a comma list, or several values (claimIds / claimId); bad parts are skipped.
-        $values = $request->input('claimIds') ?? $request->input('claimId');
-        $claimIds = [];
-        foreach ((array) $values as $value) {
-            foreach (explode(',', is_string($value) ? $value : '') as $part) {
-                $part = trim($part);
-                if (preg_match('/^[+-]?\d{1,10}$/D', $part) === 1 && abs((int) $part) <= 2147483647 && ! in_array((int) $part, $claimIds, true)) {
-                    $claimIds[] = (int) $part;
-                }
-            }
-        }
+        $claimIds = $this->claimIds($request);
         if ($claimIds === []) {
             return $this->fail($ajax, 400, 'At least one claim must be selected for payout.');
         }
@@ -214,7 +207,78 @@ class PayoutController extends Controller
         return redirect()->route('payouts.index', ['success' => 'Payout of RM '.$total.' successfully processed (Ref #'.$transaction->id.').']);
     }
 
+    /**
+     * POST: block the payment of the selected approved claims (new, 22 Dec 2026). The remark is required: the staff
+     * member sees it on their claim, in the notice and in the e-mail. Final: a blocked claim is never paid.
+     */
+    public function block(Request $request): JsonResponse|RedirectResponse
+    {
+        if (($denied = $this->denied($request)) !== null) {
+            return $denied;
+        }
+        $ajax = strcasecmp((string) $request->header('X-Requested-With'), 'XMLHttpRequest') === 0
+            || str_contains((string) $request->header('Accept'), 'application/json');
+
+        $staffText = $this->param($request, 'staffId');
+        if ($staffText === null || preg_match('/^[+-]?\d{1,10}$/D', trim($staffText)) !== 1 || (int) $staffText <= 0 || abs((int) $staffText) > 2147483647) {
+            return $this->fail($ajax, 400, 'Staff ID is required.');
+        }
+        $staffId = (int) trim($staffText);
+
+        $claimIds = $this->claimIds($request);
+        if ($claimIds === []) {
+            return $this->fail($ajax, 400, 'At least one claim must be selected to block.');
+        }
+
+        $reason = trim((string) $this->param($request, 'reason'));
+        if ($reason === '') {
+            return $this->fail($ajax, 422, 'A remark is required to block a payment, so the staff member knows why it was not released.');
+        }
+        if (mb_strlen($reason) > PayoutService::BLOCK_REASON_MAX) {
+            return $this->fail($ajax, 422, 'The remark is too long (at most '.PayoutService::BLOCK_REASON_MAX.' characters).');
+        }
+
+        try {
+            $result = $this->payouts->block($staffId, $claimIds, $reason, (int) auth('web')->id());
+        } catch (InvalidArgumentException|LogicException $e) {
+            report($e);
+
+            return $this->fail($ajax, 409, 'Payment was not blocked. One or more selected claims are no longer awaiting payout. Please reload the page and try again.');
+        } catch (Throwable $e) {
+            report($e);
+
+            return $this->fail($ajax, 500, 'Payment was not blocked. Please try again.');
+        }
+
+        app(ClaimNotifier::class)->paymentBlocked($staffId, $result['claims'], $result['total'], $reason);
+
+        $count = count($claimIds);
+        $message = 'Payment blocked for '.$count.($count === 1 ? ' claim' : ' claims').' (RM '.$result['total'].'). The staff member has been notified.';
+        if ($ajax) {
+            return response()->json(['success' => true, 'message' => $message, 'claimIds' => $claimIds, 'totalAmount' => (float) $result['total']]);
+        }
+
+        return redirect()->route('payouts.index', ['success' => $message]);
+    }
+
     // ── helpers ────────────────────────────────────────────────────────────────
+
+    /** claimIds: a comma list, or several values (claimIds / claimId); bad parts are skipped. @return list<int> */
+    private function claimIds(Request $request): array
+    {
+        $values = $request->input('claimIds') ?? $request->input('claimId');
+        $claimIds = [];
+        foreach ((array) $values as $value) {
+            foreach (explode(',', is_string($value) ? $value : '') as $part) {
+                $part = trim($part);
+                if (preg_match('/^[+-]?\d{1,10}$/D', $part) === 1 && abs((int) $part) <= 2147483647 && ! in_array((int) $part, $claimIds, true)) {
+                    $claimIds[] = (int) $part;
+                }
+            }
+        }
+
+        return $claimIds;
+    }
 
     /** Finance department staff only; never an admin login. */
     private function authorized(): bool

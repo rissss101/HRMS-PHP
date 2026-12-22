@@ -126,6 +126,9 @@ The test accounts' password was printed when they were created. If you no longer
 | 9.4 | FN | Open the history entry and the slip | Claims shown; slip opens; "processed by" is FN | Pass |
 | 9.5 | ST, SV, HR, CEO | Look for "Finance Payouts" in the sidebar; open `/finance/payouts` | No link; back to the dashboard with "Access denied. Finance Payouts is only available to the Finance department." | Pass |
 | 9.6 | AH, SA | Open `/finance/payouts` | No link; back to the admin dashboard with the same message | Pass |
+| 9.7 | FN | Select a claim, "Block Payment", leave the remark empty, then type one and confirm | Empty remark refused; then "Payment blocked for 1 claim (RM …)", the claim leaves the list and shows under "Blocked Payments" with the remark | Not yet checked by you |
+| 9.8 | ST (the claim's owner) | Open Claims after 9.7; open Details; check notifications and e-mail | "Payment Blocked" badge with the remark; Details shows it; notice "Claim Payment Blocked" and an e-mail with the remark | Not yet checked by you |
+| 9.9 | FN | Look for the blocked claim in the payout list | Not listed and cannot be paid: blocking is final | Not yet checked by you |
 
 ## Module 10: Dashboard
 

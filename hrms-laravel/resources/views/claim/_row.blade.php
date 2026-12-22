@@ -113,6 +113,15 @@
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                         {{ $statusRaw === 'COMPLETED' ? 'Paid / Completed' : 'Approved' }}
                                     </span>
+                                @elseif ($statusRaw === 'BLOCKED')
+                                    {{-- New (22 Dec 2026): Finance blocked the payment; the remark says why --}}
+                                    <div class="inline-flex flex-col items-center gap-1 max-w-[220px]">
+                                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-red-50 text-red-700 border-red-200">
+                                            <span class="material-symbols-outlined text-[14px]">block</span>
+                                            Payment Blocked
+                                        </span>
+                                        <span class="text-[11px] leading-snug text-red-700 line-clamp-2 text-center" title="{{ $c->block_reason }}">{{ $c->block_reason }}</span>
+                                    </div>
                                 @elseif ($statusRaw === 'REJECTED')
                                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-red-50 text-red-700 border-red-200">
                                         <span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>
@@ -153,6 +162,8 @@
                                                     data-trip-breakdown="{{ $c->trip_breakdown ?? '' }}"
                                                     data-amended-at="{{ $amendedShort }}"
                                                     data-amended-reason="{{ $c->amendment_reason ?? '' }}"
+                                                    data-blocked-at="{{ $c->blocked_at?->format('Y-m-d H:i') }}"
+                                                    data-blocked-reason="{{ $c->block_reason ?? '' }}"
                                                     data-proposed="{{ $proposed }}"
                                                     data-approved-at="{{ $approvedShort }}"
                                                     data-escalation="{{ (int) $c->escalation_level }}"

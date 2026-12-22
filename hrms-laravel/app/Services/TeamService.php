@@ -60,7 +60,7 @@ class TeamService
             ->join('users as u', 'c.user_id', '=', 'u.id')
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('c.id, u.full_name AS employee_name, d.name AS department_name, c.claim_type, c.amount, c.remarks, c.status,
-                c.receipt_url, c.purchase_date, c.created_at, u.manager_id');
+                c.receipt_url, c.purchase_date, c.created_at, c.block_reason, c.blocked_at, u.manager_id');
 
         $claims = $this->scope($query, $all, $managerId)->orderByDesc('c.created_at')->get();
         $claims->filter(fn (Claim $claim) => strcasecmp((string) $claim->claim_type, 'PURCHASE') === 0)->load('items');

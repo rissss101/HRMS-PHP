@@ -69,4 +69,47 @@ class ClaimNotifier
             report($e); // a failed message never fails the submission
         }
     }
+
+    /**
+     * New requirement (22 Dec 2026): Finance blocked the payment of approved claims. The staff member gets an in-app
+     * notice and an e-mail, both with Finance's remark, so they know why the money was not released.
+     *
+     * @param  list<array{id:int, label:string, amount:string}>  $claims
+     */
+    public function paymentBlocked(int $userId, array $claims, string $total, string $reason): void
+    {
+        $count = count($claims);
+        $ids = implode(', ', array_map(fn ($c) => '#'.$c['id'], $claims));
+        $what = $count === 1 ? 'claim '.$ids : $count.' claims ('.$ids.')';
+
+        try {
+            $this->notifications->create($userId, 'PAYOUT_BLOCKED', 'Claim Payment Blocked',
+                "Finance has blocked the payment of your $what totalling RM $total. Reason: $reason");
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        try {
+            $name = trim((string) User::query()->whereKey($userId)->value('full_name'));
+            $lines = implode('<br>', array_map(fn ($c) => '<strong>#'.$c['id'].'</strong> '.e($c['label']).': RM '.e($c['amount']), $claims));
+
+            $this->email->sendLater(
+                $this->recipients->userEmail($userId),
+                'Payment Blocked - Finance has blocked the payment of your claim.',
+                $this->email->html(
+                    self::MODULE,
+                    'Payment Blocked by Finance',
+                    e($name !== '' ? $name : 'Employee'),
+                    'Your approved expense claim was not paid: Finance has blocked the payment. This is final, so this claim will not be paid.',
+                    'Reason given by Finance:',
+                    nl2br(e($reason)).'<br><br>'.$lines.'<br><strong>Total:</strong> RM '.e($total),
+                    'View My Claims →',
+                    $this->email->url('/claims'),
+                    'If you have questions about this decision, please contact the Finance department.'
+                )
+            );
+        } catch (Throwable $e) {
+            report($e);
+        }
+    }
 }
