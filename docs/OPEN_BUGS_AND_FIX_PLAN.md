@@ -185,7 +185,7 @@ In the code, one class would answer "is this person CEO, HOD, HR or Finance?", a
 
 | ID | Bug | Fix plan | Size |
 | --- | --- | --- | --- |
-| B92 | `composer audit` reports known security holes in Guzzle and Symfony (http-foundation, mime, mailer, routing, error-handler) | Update those packages, run all tests | S |
+| B92 | `composer audit` reports known security holes in Guzzle and Symfony (http-foundation, mime, mailer, routing, error-handler) | **Done 2026-12-22:** Symfony 7.4.27, Guzzle 8.8.1, league/commonmark 2.11.1; `composer audit` is clean. `ext-bcmath` is now declared in `composer.json` | S |
 | B41 | After rejecting, the page says "approved successfully" | Compare the right action word | S |
 | B42, B33, B50 | Decided activities show as "amended by admin", with a wrong or empty name | Record amendments only for real amendments; read the name from the admin table | M |
 | B44, B85 | Half days are shown as whole or zero days | Show one decimal | S |
