@@ -19,7 +19,7 @@ Related: [browser test checklist](BROWSER_TEST_CHECKLIST.md) · [open bugs and f
 | --- | --- |
 | Local PHP version | 8.5.9 (CLI) |
 | Laravel version | 13.46.0 installed (`composer.json`: `^13.17`, PHP `^8.3`) |
-| Production hosting PHP version | **Unknown**, ask IT / cPanel. Must be 8.3 or newer. The database dump was taken with PHP 8.3.11 |
+| Production hosting PHP version | cPanel, PHP 8.3 set for the demo address (8.5 also offered), MySQL 8.0.46 (2026-12-22). Must be 8.3 or newer. The database dump was taken with PHP 8.3.11 |
 | Database (development) | `hrms_db_laravel` (MySQL 8.0.40), imported from `db/hrms_db_laravel.sql`; row counts match `db/hrms.sql`. The Java app keeps `hrms` |
 | Schema and data | `db/hrms.sql`. `AGENTS.md` calls it `db/schema.sql`; no file has that name |
 
@@ -1538,7 +1538,7 @@ Checked: 234 automated tests pass. User Management, the admin dashboard and the 
 
 Data changed in the development database on 21 December 2026, with your approval: user 8 has the CEO role, the test CEO account is disabled, and users 10011 and 10035 report to user 8 (SQL in `OPEN_BUGS_AND_FIX_PLAN.md`, "Answer to 1"). Any other copy of the database needs the same change.
 
-Not done: a domain check at login, a Reject button, and the package updates (B92, postponed by you).
+Not done: a domain check at login, a Reject button, and the package updates (B92, postponed by you; done 2026-12-22, see `OPEN_BUGS_AND_FIX_PLAN.md`).
 
 ## Browser run of 21 December 2026
 
@@ -1648,7 +1648,7 @@ Tests: `PayoutBlockTest` (6): block with remark, notice and e-mail; remark requi
 | --- | --- | --- |
 | Q6 | Which Manage Leave branch is the intended system? | **Answered (2026-12-16):** `feature/el-to-ul-split`; converted in module 19 |
 | Q7 | Should annual leave default be 14 or 18? Should balances be enforced? | **Answered by the branch (module 19):** 18, and enforced |
-| Q8 | Does the hosting plan allow cron jobs? Which PHP version? | Needed before module 16 |
+| Q8 | Does the hosting plan allow cron jobs? Which PHP version? | **Answered 2026-12-22:** cron jobs yes, PHP up to 8.5, MySQL 8.0.46, no Terminal. `bcmath`, `dom`, `fileinfo`, `gd`, `intl`, `mbstring` and `zip` were missing from its PHP 8.3 and must be enabled |
 | Q10 | What should "KPI" cover? | The performance dashboard and AI insights; no new scoring |
 | Q11 | Are the duplicate JSPs (`claim/claim.jsp`, `finance_payouts.jsp`, both `audit_amendments.jsp`) dead? | Do not port them |
 | Q12 | Are existing bookmarked URLs required? | Keep the short paths; redirect the `.jsp` ones |
