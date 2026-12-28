@@ -5,7 +5,7 @@
  *  1. Tab switching (Mileage, Purchase, Meal, Cash Advance)
  *  2. Mileage: Google Maps Platform (2026 Routes API: Route.computeRoutes, Places Autocomplete)
  *  3. Mileage: Live fare calculation based on RM 0.65/km rate
- *  4. Mileage: Dynamic "Add Toll" rows with live grand total update
+ *  4. Mileage: Dynamic "Add Toll" rows with live grand total update; up to 10 points on a one-way trip (new, 28 Dec 2026)
  *  5. Purchase: "Others" category reveal, dynamic item rows, live subtotal
  *  6. General: Receipt upload drag-and-drop UX
  *  7. Form: Grand total live computation per panel
@@ -26,6 +26,8 @@ const MILEAGE_RATE = 0.65; // RM 0.65 per km (standard company mileage rate)
 // ─── Google Maps State ────────────────────────────────────────────────────────
 
 let map = null;
+const MAX_TRIP_POINTS = 10; // the same limit as ClaimService::MAX_POINTS
+
 let originLatLng = null;
 let destLatLng = null;
 
@@ -41,6 +43,9 @@ const _mileage = {
     currentRoute: null,
     currentKm: 0,
     tripType: 'ONE_WAY',
+    stops: [],          // points C, D, ... of a one-way trip: { at: {lat,lng}|null, name, row }
+    ticket: 0,          // the newest route calculation; an older answer is dropped
+    calculating: false,
     isInitialized: false,
     placeAutocompleteInitialized: false
 };
@@ -285,64 +290,186 @@ async function initPlacesAutocomplete() {
             destContainer.appendChild(destAutocomplete);
         }
 
-        originAutocomplete.style.width = '100%';
-        originAutocomplete.style.display = 'block';
-        originAutocomplete.includedRegionCodes = ["my"];
+        bindPlaceInput(originAutocomplete, setOrigin);
+        bindPlaceInput(destAutocomplete, setDestination);
 
-        destAutocomplete.style.width = '100%';
-        destAutocomplete.style.display = 'block';
-        destAutocomplete.includedRegionCodes = ["my"];
-
-        // Capture coordinates via 'gmp-placeselect'
-        originAutocomplete.addEventListener('gmp-placeselect', async (event) => {
-            const place = event.place;
-            await place.fetchFields({ fields: ['location', 'displayName', 'formattedAddress'] });
-            originLatLng = { lat: place.location.lat(), lng: place.location.lng() };
-            _mileage.originAddress = place.displayName || place.formattedAddress || '';
-            const hiddenOrigin = document.getElementById('originInput');
-            if (hiddenOrigin) hiddenOrigin.value = _mileage.originAddress;
-            calculateModernRoute();
-        });
-
-        destAutocomplete.addEventListener('gmp-placeselect', async (event) => {
-            const place = event.place;
-            await place.fetchFields({ fields: ['location', 'displayName', 'formattedAddress'] });
-            destLatLng = { lat: place.location.lat(), lng: place.location.lng() };
-            _mileage.destAddress = place.displayName || place.formattedAddress || '';
-            const hiddenDest = document.getElementById('destinationInput');
-            if (hiddenDest) hiddenDest.value = _mileage.destAddress;
-            calculateModernRoute();
-        });
-
-        // Fallback for environments firing 'gmp-select'
-        originAutocomplete.addEventListener('gmp-select', async (event) => {
-            const place = event.place || (event.placePrediction && event.placePrediction.toPlace ? event.placePrediction.toPlace() : null);
-            if (!place) return;
-            await place.fetchFields({ fields: ['location', 'displayName', 'formattedAddress'] });
-            originLatLng = { lat: place.location.lat(), lng: place.location.lng() };
-            _mileage.originAddress = place.displayName || place.formattedAddress || '';
-            const hiddenOrigin = document.getElementById('originInput');
-            if (hiddenOrigin) hiddenOrigin.value = _mileage.originAddress;
-            calculateModernRoute();
-        });
-
-        destAutocomplete.addEventListener('gmp-select', async (event) => {
-            const place = event.place || (event.placePrediction && event.placePrediction.toPlace ? event.placePrediction.toPlace() : null);
-            if (!place) return;
-            await place.fetchFields({ fields: ['location', 'displayName', 'formattedAddress'] });
-            destLatLng = { lat: place.location.lat(), lng: place.location.lng() };
-            _mileage.destAddress = place.displayName || place.formattedAddress || '';
-            const hiddenDest = document.getElementById('destinationInput');
-            if (hiddenDest) hiddenDest.value = _mileage.destAddress;
-            calculateModernRoute();
-        });
-
+        _mileage.PlaceAutocompleteElement = PlaceAutocompleteElement;
         _mileage.originAutocomplete = originAutocomplete;
         _mileage.destAutocomplete = destAutocomplete;
         _mileage.placeAutocompleteInitialized = true;
     } catch (err) {
         console.error('[Places (New)] Failed to initialize PlaceAutocompleteElement:', err);
     }
+}
+
+/** Full width, Malaysia only; onSelect gets the coordinates and the name of the chosen place. */
+function bindPlaceInput(element, onSelect) {
+    element.style.width = '100%';
+    element.style.display = 'block';
+    element.includedRegionCodes = ["my"];
+
+    const pick = async (event) => {
+        const place = event.place || (event.placePrediction && event.placePrediction.toPlace ? event.placePrediction.toPlace() : null);
+        if (!place) return;
+        await place.fetchFields({ fields: ['location', 'displayName', 'formattedAddress'] });
+        onSelect({ lat: place.location.lat(), lng: place.location.lng() }, place.displayName || place.formattedAddress || '');
+        calculateModernRoute();
+    };
+    // Which of the two fires depends on the version of the Google Maps API
+    element.addEventListener('gmp-placeselect', pick);
+    element.addEventListener('gmp-select', pick);
+}
+
+function setOrigin(at, name) {
+    originLatLng = at;
+    _mileage.originAddress = name;
+}
+
+function setDestination(at, name) {
+    destLatLng = at;
+    _mileage.destAddress = name;
+}
+
+// ─── 3B. STOPS OF A ONE-WAY TRIP (new, 28 Dec 2026) ───────────────────────────
+// Point A and B are always there. "Add Stop" adds Point C, D, ... up to 10 points, on a one-way trip only.
+
+const pointLetter = index => String.fromCharCode(65 + index);
+
+/** The points of the trip in the order entered. A round trip has only A and B; its stops are kept but not used. */
+function tripPoints() {
+    const points = [
+        { at: originLatLng, name: _mileage.originAddress },
+        { at: destLatLng, name: _mileage.destAddress }
+    ];
+    return _mileage.tripType === 'ROUND_TRIP' ? points : points.concat(_mileage.stops);
+}
+
+function initStops() {
+    const addBtn = document.getElementById('addStopBtn');
+    if (addBtn) addBtn.addEventListener('click', addStop);
+}
+
+function addStop() {
+    const container = document.getElementById('stopsContainer');
+    if (!container || _mileage.tripType === 'ROUND_TRIP' || tripPoints().length >= MAX_TRIP_POINTS) return;
+    if (!_mileage.PlaceAutocompleteElement) {
+        setMileageStatus('error', 'Google Maps is still loading. Please try again in a moment.');
+        return;
+    }
+
+    const stop = { at: null, name: '', row: document.createElement('div') };
+    stop.row.className = 'stop-row flex flex-col gap-xs w-full';
+    stop.row.innerHTML = `
+        <div class="flex items-center justify-between">
+            <span class="glosev-label"><span class="stop-label"></span> <span class="text-primary">*</span></span>
+            <button type="button" class="stop-remove text-secondary hover:text-error transition-colors flex items-center gap-1 text-xs font-semibold">
+                <span class="material-symbols-outlined text-[16px]">close</span> Remove
+            </button>
+        </div>`;
+    const input = new _mileage.PlaceAutocompleteElement();
+    stop.row.appendChild(input);
+    bindPlaceInput(input, (at, name) => { stop.at = at; stop.name = name; });
+    stop.row.querySelector('.stop-remove').addEventListener('click', () => {
+        _mileage.stops.splice(_mileage.stops.indexOf(stop), 1);
+        stop.row.remove();
+        calculateModernRoute();
+    });
+
+    container.appendChild(stop.row);
+    _mileage.stops.push(stop);
+    calculateModernRoute(); // the old total no longer fits the trip
+}
+
+/** Labels, hidden fields and the "Add Stop" button follow the points and the trip type. */
+function syncStops() {
+    const points = tripPoints();
+    const oneWay = _mileage.tripType !== 'ROUND_TRIP';
+    const text = (id, value) => { const el = document.getElementById(id); if (el) el.textContent = value; };
+
+    const section = document.getElementById('stopsSection');
+    if (section) section.classList.toggle('hidden', !oneWay);
+    text('destLabelText', points.length > 2 ? 'Stop (Point B)' : 'To (Point B)');
+    _mileage.stops.forEach((stop, i) => {
+        const last = i === _mileage.stops.length - 1;
+        stop.row.querySelector('.stop-label').textContent = (last ? 'To' : 'Stop') + ' (Point ' + pointLetter(i + 2) + ')';
+        stop.row.querySelector('.stop-remove').setAttribute('aria-label', 'Remove Point ' + pointLetter(i + 2));
+    });
+
+    const addBtn = document.getElementById('addStopBtn');
+    if (addBtn) addBtn.disabled = points.length >= MAX_TRIP_POINTS;
+    text('stopsHint', points.length >= MAX_TRIP_POINTS
+        ? 'This trip has the maximum of ' + MAX_TRIP_POINTS + ' points.'
+        : 'Points are visited in the order entered, up to ' + MAX_TRIP_POINTS + ' in total. One-way trips only.');
+
+    const origin = document.getElementById('originInput');
+    if (origin) origin.value = points[0].name || '';
+    const destination = document.getElementById('destinationInput');
+    if (destination) destination.value = points[points.length - 1].name || '';
+}
+
+/** The distance, amount and breakdown of the trip, on the page and in the fields that are sent. */
+function setTripResult(km, amount, breakdown) {
+    const distInput = document.getElementById('totalDistance');
+    if (distInput) distInput.value = km;
+    const amtInput = document.getElementById('claimAmount');
+    if (amtInput) amtInput.value = amount;
+    const tripBreakdownInput = document.getElementById('tripBreakdownInput');
+    if (tripBreakdownInput) tripBreakdownInput.value = breakdown ? JSON.stringify(breakdown) : '';
+    showLegs(breakdown && breakdown.points ? breakdown.legs : []);
+}
+
+/** One line per leg of a trip with stops. Place names come from Google: written as text, not as HTML. */
+function showLegs(legs) {
+    const box = document.getElementById('stopsBreakdown');
+    const list = document.getElementById('stopsLegs');
+    if (!box || !list) return;
+    box.classList.toggle('hidden', legs.length === 0);
+    list.innerHTML = '';
+    legs.forEach((leg, i) => {
+        const row = document.createElement('div');
+        row.className = 'flex items-start justify-between gap-3 bg-white p-3 rounded-lg border border-slate-200';
+        const route = document.createElement('span');
+        route.className = 'min-w-0 break-words text-slate-600';
+        route.textContent = pointLetter(i) + ' → ' + pointLetter(i + 1) + ': ' + leg.origin + ' → ' + leg.destination;
+        const value = document.createElement('span');
+        value.className = 'shrink-0 font-extrabold text-slate-900';
+        value.textContent = 'RM ' + leg.amount + ' (' + leg.distanceKm + ' km)';
+        row.append(route, value);
+        list.appendChild(row);
+    });
+}
+
+function mileageRemarks() {
+    const names = tripPoints().map(point => (point.name || '').trim()).filter(Boolean);
+    return _mileage.tripType === 'ROUND_TRIP' && names.length === 2
+        ? `${names[0]} <-> ${names[1]} (Round Trip)`
+        : names.join(' -> ');
+}
+
+/** The Clear button: no points, no stops, one-way, nothing calculated. */
+function resetMileageTrip() {
+    _mileage.ticket++; // a calculation that is still running no longer counts
+    _mileage.calculating = false;
+    setOrigin(null, '');
+    setDestination(null, '');
+    _mileage.stops.forEach(stop => stop.row.remove());
+    _mileage.stops = [];
+    // The Google inputs are not part of the form reset, so they are replaced by empty ones
+    [['originContainer', 'originAutocomplete', setOrigin], ['destContainer', 'destAutocomplete', setDestination]].forEach(([box, id, onSelect]) => {
+        const container = document.getElementById(box);
+        if (!container || !_mileage.PlaceAutocompleteElement) return;
+        const input = new _mileage.PlaceAutocompleteElement();
+        input.id = id;
+        container.replaceChildren(input);
+        bindPlaceInput(input, onSelect);
+    });
+    if (window.currentRouteLine) window.currentRouteLine.setMap(null);
+    setTripType('ONE_WAY');
+    syncStops();
+    setTripResult('0.00', '0.00', null);
+    const status = document.getElementById('mileageStatus');
+    if (status) status.classList.add('hidden');
+    calculateGrandTotal();
 }
 
 // ─── 4. TRIP TYPE SELECTOR & ROUTE CALCULATION (ONE-WAY VS ROUND-TRIP) ────────
@@ -352,7 +479,9 @@ async function initPlacesAutocomplete() {
  * Recomputes routes and dynamic reversals automatically.
  */
 function setTripType(type) {
+    if (type === _mileage.tripType) return; // the button calls this twice (onclick and listener): calculate once
     _mileage.tripType = type;
+    syncStops();
     const oneWayBtn = document.getElementById('btn-one-way') || document.getElementById('tripTypeOneWayBtn') || document.getElementById('tripTypeOneWayLabel');
     const roundTripBtn = document.getElementById('btn-round-trip') || document.getElementById('tripTypeRoundBtn') || document.getElementById('tripTypeRoundLabel');
     const tripTypeInput = document.getElementById('trip-type-input');
@@ -398,20 +527,42 @@ window.setTripType = setTripType;
 /**
  * Computes a driving route between Origin and Destination coordinates via the
  * modern Routes API.
- * In ONE_WAY mode: Computes Point A -> Point B.
+ * In ONE_WAY mode: Computes Point A -> Point B; with stops (new, 28 Dec 2026) Google returns every leg in the order
+ * entered and each leg is rounded and paid on its own, as the server checks it.
  * In ROUND_TRIP mode: Computes Leg 1 (Point A -> Point B) and automatically swaps
  * destinations in background to compute Leg 2 (Point B -> Point A), sums distances and
  * amounts, displays breakdown, and stores JSON payload.
  */
 async function calculateModernRoute() {
-    if (!originLatLng || !destLatLng) return;
+    syncStops();
+    const points = tripPoints();
+    const ticket = ++_mileage.ticket;
+    const outdated = () => ticket !== _mileage.ticket;
+    _mileage.calculating = false;
 
-    const { Route } = await google.maps.importLibrary("routes");
-    const { Polyline } = await google.maps.importLibrary("maps");
+    const missing = points.findIndex(point => !point.at);
+    if (missing !== -1) {
+        if (points.length > 2) {
+            setTripResult('0.00', '0.00', null);
+            calculateGrandTotal();
+            setMileageStatus('info', 'Please select Point ' + pointLetter(missing) + (missing > 1 ? ', or remove it.' : '.'));
+        }
+        return;
+    }
 
+    _mileage.calculating = true;
     const tripType = _mileage.tripType || 'ONE_WAY';
 
     try {
+        const { Route } = await google.maps.importLibrary("routes");
+        const { Polyline } = await google.maps.importLibrary("maps");
+        if (outdated()) return;
+
+        if (points.length > 2) {
+            await calculateRouteWithStops(points, Route, Polyline, outdated);
+            return;
+        }
+
         setMileageStatus('loading', tripType === 'ROUND_TRIP' ? 'Computing round trip & reverse route...' : 'Calculating driving route...');
 
         // Leg 1: Point A -> Point B
@@ -423,7 +574,8 @@ async function calculateModernRoute() {
         };
 
         const resLeg1 = await Route.computeRoutes(requestLeg1);
-        
+        if (outdated()) return;
+
         if (resLeg1 && resLeg1.routes && resLeg1.routes.length > 0) {
             const leg1Route = resLeg1.routes[0];
             const leg1Km = parseFloat((leg1Route.distanceMeters / 1000).toFixed(2));
@@ -451,15 +603,11 @@ async function calculateModernRoute() {
                 } catch (revErr) {
                     console.warn('[Routes] Reverse route calculation fallback to symmetric distance:', revErr);
                 }
+                if (outdated()) return;
 
                 const totalKm = (leg1Km + leg2Km).toFixed(2);
                 const totalClaimAmount = (parseFloat(leg1RM) + parseFloat(leg2RM)).toFixed(2);
 
-                // Update UI fields
-                const distInput = document.getElementById('totalDistance');
-                if (distInput) distInput.value = totalKm;
-                const amtInput = document.getElementById('claimAmount');
-                if (amtInput) amtInput.value = totalClaimAmount;
 
                 // Update breakdown display
                 const breakdownContainer = document.getElementById('roundTripBreakdown');
@@ -475,7 +623,7 @@ async function calculateModernRoute() {
                 if (totalSummary) totalSummary.textContent = 'RM ' + totalClaimAmount + ' (' + totalKm + ' km)';
 
                 // Form breakdown payload for DB persistence
-                const breakdownPayload = JSON.stringify({
+                setTripResult(totalKm, totalClaimAmount, {
                     tripType: 'ROUND_TRIP',
                     leg1: {
                         origin: _mileage.originAddress,
@@ -493,8 +641,6 @@ async function calculateModernRoute() {
                     totalDistanceClaim: totalClaimAmount
                 });
 
-                const tripBreakdownInput = document.getElementById('tripBreakdownInput');
-                if (tripBreakdownInput) tripBreakdownInput.value = breakdownPayload;
 
                 setMileageStatus('success', 'Round Trip: Leg 1 (RM ' + leg1RM + ') + Leg 2 (RM ' + leg2RM + ') = RM ' + totalClaimAmount);
             } else {
@@ -502,16 +648,10 @@ async function calculateModernRoute() {
                 const totalKm = leg1Km.toFixed(2);
                 const totalClaimAmount = leg1RM;
 
-                const distInput = document.getElementById('totalDistance');
-                if (distInput) distInput.value = totalKm;
-                const amtInput = document.getElementById('claimAmount');
-                if (amtInput) amtInput.value = totalClaimAmount;
-
                 const breakdownContainer = document.getElementById('roundTripBreakdown');
                 if (breakdownContainer) breakdownContainer.classList.add('hidden');
 
-                const tripBreakdownInput = document.getElementById('tripBreakdownInput');
-                if (tripBreakdownInput) tripBreakdownInput.value = '';
+                setTripResult(totalKm, totalClaimAmount, null);
 
                 setMileageStatus('success', 'One-Way Route: ' + totalKm + ' km (RM ' + totalClaimAmount + ')');
             }
@@ -534,8 +674,64 @@ async function calculateModernRoute() {
         }
     } catch (error) {
         console.error("CRITICAL ROUTES API ERROR:", error);
-        setMileageStatus('error', 'Routing computation error: ' + error.message);
+        if (!outdated()) {
+            if (points.length > 2) { // never leave the total of an earlier route behind
+                setTripResult('0.00', '0.00', null);
+                calculateGrandTotal();
+            }
+            setMileageStatus('error', 'Routing computation error: ' + error.message);
+        }
+    } finally {
+        if (!outdated()) _mileage.calculating = false;
     }
+}
+
+/** One request for the whole trip: Google keeps the order entered and returns the distance of every leg. */
+async function calculateRouteWithStops(points, Route, Polyline, outdated) {
+    setMileageStatus('loading', 'Calculating the route through ' + points.length + ' points...');
+
+    const result = await Route.computeRoutes({
+        origin: points[0].at,
+        destination: points[points.length - 1].at,
+        intermediates: points.slice(1, -1).map(point => ({ location: point.at })),
+        travelMode: 'DRIVING',
+        fields: ['distanceMeters', 'path', 'legs']
+    });
+    if (outdated()) return;
+
+    const route = result && result.routes && result.routes[0];
+    if (!route || !route.legs || route.legs.length !== points.length - 1) {
+        throw new Error('no driving route was found between these points');
+    }
+
+    // Whole numbers (hundredths of a km, sen), so the total is exactly the sum of the lines shown
+    let totalKm = 0;
+    let totalSen = 0;
+    const legs = route.legs.map((leg, i) => {
+        const km = Math.round(leg.distanceMeters / 10);
+        const sen = Math.floor((km * 65 + 50) / 100); // RM 0.65 per km
+        totalKm += km;
+        totalSen += sen;
+        return { origin: points[i].name, destination: points[i + 1].name, distanceKm: (km / 100).toFixed(2), amount: (sen / 100).toFixed(2) };
+    });
+    const km = (totalKm / 100).toFixed(2);
+    const amount = (totalSen / 100).toFixed(2);
+
+    setTripResult(km, amount, {
+        tripType: 'ONE_WAY',
+        points: points.map(point => ({ name: point.name, lat: point.at.lat, lng: point.at.lng })),
+        legs: legs
+    });
+    setMileageStatus('success', 'One-Way Route, ' + points.length + ' points: ' + km + ' km (RM ' + amount + ')');
+
+    if (window.currentRouteLine) window.currentRouteLine.setMap(null);
+    window.currentRouteLine = new Polyline({ path: route.path, map: map, strokeColor: '#b7131a', strokeWeight: 5 });
+    if (map && route.path && route.path.length) {
+        const bounds = new google.maps.LatLngBounds();
+        route.path.forEach(point => bounds.extend(point));
+        map.fitBounds(bounds);
+    }
+    calculateGrandTotal();
 }
 
 window.calculateModernRoute = calculateModernRoute;
@@ -612,18 +808,7 @@ function calculateGrandTotal() {
     }
 
     const hiddenRem = document.getElementById('mileageHiddenRemarks');
-    const fromInput = document.getElementById('originInput');
-    const toInput   = document.getElementById('destinationInput');
-    if (hiddenRem && fromInput && toInput) {
-        const originName = (fromInput.value || '').trim();
-        const destName   = (toInput.value || '').trim();
-        if (originName && destName) {
-            const isRound = _mileage.tripType === 'ROUND_TRIP';
-            hiddenRem.value = isRound ? `${originName} <-> ${destName} (Round Trip)` : `${originName} -> ${destName}`;
-        } else if (originName || destName) {
-            hiddenRem.value = originName || destName;
-        }
-    }
+    if (hiddenRem) hiddenRem.value = mileageRemarks();
 }
 
 function updateMileageTotals() {
@@ -711,19 +896,21 @@ function initAddressListeners() {
     // Ensure remarks strictly captures "Origin Name -> Destination Name" upon submission
     const mileageForm = document.querySelector('#panel-mileage form');
     if (mileageForm) {
-        mileageForm.addEventListener('submit', () => {
-            const hiddenRem = document.getElementById('mileageHiddenRemarks');
-            if (hiddenRem && fromInput && toInput) {
-                const originName = (fromInput.value || '').trim();
-                const destName   = (toInput.value || '').trim();
-                if (originName && destName) {
-                    const isRound = _mileage.tripType === 'ROUND_TRIP';
-                    hiddenRem.value = isRound ? `${originName} <-> ${destName} (Round Trip)` : `${originName} -> ${destName}`;
-                } else if (originName || destName) {
-                    hiddenRem.value = originName || destName;
-                }
+        mileageForm.addEventListener('submit', (e) => {
+            // With stops the breakdown must belong to the points shown (new, 28 Dec 2026)
+            const withStops = tripPoints().length > 2;
+            if (_mileage.calculating || (withStops && !document.getElementById('tripBreakdownInput').value)) {
+                e.preventDefault();
+                alert(_mileage.calculating
+                    ? 'The route is still being calculated. Please wait a moment and submit again.'
+                    : 'Please select every point of the trip, or remove the stops you do not need.');
+                return;
             }
+            const hiddenRem = document.getElementById('mileageHiddenRemarks');
+            if (hiddenRem) hiddenRem.value = mileageRemarks();
         });
+        // After the browser has emptied the normal fields
+        mileageForm.addEventListener('reset', () => setTimeout(resetMileageTrip, 0));
     }
 }
 
@@ -950,6 +1137,31 @@ function initDatePickerLimits() {
 }
 window.initDatePickerLimits = initDatePickerLimits;
 
+/** New (28 Dec 2026): the receipt deadline shown under the purpose and the date of use. */
+function initAdvanceDeadline() {
+    const form = document.getElementById('cashAdvanceForm');
+    const hint = document.getElementById('cashDeadlineHint');
+    if (!form || !hint) return;
+    const show = () => {
+        const choice = form.querySelector('input[name="advancePurpose"]:checked');
+        const use = document.getElementById('cashProposedDate').value;
+        if (!choice) {
+            hint.textContent = 'Choose what the advance is for to see when the receipt is due.';
+            return;
+        }
+        let text = 'Receipt due within ' + choice.dataset.period + ' after the date of use';
+        if (use) {
+            const [y, m, d] = use.split('-').map(Number);
+            const due = new Date(y, m - 1, d + Number(choice.dataset.days));
+            text += ': by ' + due.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+        }
+        hint.textContent = text + '.';
+    };
+    form.addEventListener('change', show);
+    form.addEventListener('reset', () => setTimeout(show, 0));
+    show();
+}
+
 // ─── BOOT ─────────────────────────────────────────────────────────────────────
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -978,7 +1190,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // 4. Isolated module initializations
     try { initTripTypeListeners(); } catch (err) { console.error('Error in initTripTypeListeners:', err); }
+    try { initStops(); syncStops(); } catch (err) { console.error('Error in initStops:', err); }
     try { initAddressListeners(); } catch (err) { console.error('Error in initAddressListeners:', err); }
+    try { initAdvanceDeadline(); }  catch (err) { console.error('Error in initAdvanceDeadline:', err); }
     try { initTollRows(); }         catch (err) { console.error('Error in initTollRows:', err); }
     try { initPurchasePanel(); }    catch (err) { console.error('Error in initPurchasePanel:', err); }
     try { initHistoryFilter(); }    catch (err) { console.error('Error in initHistoryFilter:', err); }

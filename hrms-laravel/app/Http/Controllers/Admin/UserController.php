@@ -6,8 +6,10 @@ use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Concerns\RedirectsInternally;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\AdminService;
+use App\Services\AuthenticatorService;
 use App\Services\UserRegistrationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,7 +24,7 @@ class UserController extends Controller
     use ReadsParameters;
     use RedirectsInternally;
 
-    public function __construct(private AdminService $admin) {}
+    public function __construct(private AdminService $admin, private AdminActionNotifier $log) {}
 
     /** Changed on request (2026-12-21, P5): the admin portal only. Java let any signed-in staff member open it. */
     public function index(Request $request, AdminContext $admins): View|RedirectResponse
@@ -101,7 +103,9 @@ class UserController extends Controller
         if (($refusal = $structure->refusal($userId, $managerId, $roleId)) !== null) {
             return $back->with('adminError', $refusal);
         }
+        $before = $this->log->account($userId);
         [$type, $message] = $structure->change($userId, $managerId, $roleId, $shown);
+        $this->log->accountChanged($before);
 
         return $back->with($type === 'error' ? 'adminError' : 'adminSuccess', $message);
     }
@@ -123,22 +127,46 @@ class UserController extends Controller
             'pageTitle' => 'Account Activations',
             'activePage' => 'activations',
             'awaiting' => $registrations->where('registration', 'AWAITING_APPROVAL')->values(),
-            'codeSent' => $registrations->where('registration', 'CODE_SENT')->values(),
+            'linkSent' => $registrations->where('registration', 'LINK_SENT')->values(),
             'adminError' => $query('error'),
             'adminSuccess' => $query('success'),
         ]);
     }
 
-    /** New on request (2026-12-21), not in Java: approve a registration and e-mail its activation code (or send a new code). */
+    /** New on request (2026-12-21), not in Java: approve a registration and e-mail its activation link (or send a new link). */
     public function approve(Request $request, AdminContext $admins, UserRegistrationService $registration): RedirectResponse
     {
         abort_unless($this->isSuperadmin($request, $admins), 403, 'Only Superadmin can approve registrations.');
 
         $error = $registration->approve((int) $this->param($request, 'userId'));
+        if ($error === null) {
+            $person = $this->log->account((int) $this->param($request, 'userId'));
+            $this->log->done('Registration Approved', AdminActionNotifier::name($person), 'A new registration was approved and the activation link was e-mailed to the staff member.',
+                ['Staff' => AdminActionNotifier::name($person), 'E-mail' => $person?->email, 'Role' => $person?->role], 'users');
+        }
 
         return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), route('admin.activations'),
             $error === null ? 'success' : 'error',
-            $error ?? 'Registration approved. The activation code was sent to the user\'s email.');
+            $error ?? 'Registration approved. The activation link was sent to the user\'s email.');
+    }
+
+    /** New on request (2026-12-26), not in Java: for a lost or new phone. The user scans a new QR code at the next sign-in. */
+    public function resetAuthenticator(Request $request, AdminContext $admins, AuthenticatorService $authenticators): RedirectResponse
+    {
+        abort_unless($this->isSuperadmin($request, $admins), 403, 'Only Superadmin can reset an authenticator.');
+
+        $user = User::find((int) $this->param($request, 'userId'));
+        $by = $admins->current()?->username ?? $request->user('web')->full_name;
+        $done = $user !== null && $authenticators->reset($user, (string) $by);
+        if ($done) {
+            $this->log->done('Staff Authenticator Reset', AdminActionNotifier::name($user), 'The authenticator app of a staff member was reset. They scan a new QR code at their next sign-in.',
+                ['Staff' => AdminActionNotifier::name($user), 'E-mail' => $user->email], 'users');
+        }
+
+        return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), route('admin.users.index'),
+            $done ? 'success' : 'error',
+            $done ? 'The authenticator of '.($user->full_name ?: $user->email).' was reset. They scan a new QR code at their next sign-in.'
+                : 'This account has no authenticator to reset.');
     }
 
     private function isSuperadmin(Request $request, AdminContext $admins): bool
@@ -185,7 +213,9 @@ class UserController extends Controller
         if ($refusal = $this->admin->statusRefusal($id, $normalized)) {
             return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), $default, 'error', $refusal);
         }
+        $before = $this->log->account($id);
         $ok = $this->admin->setStatus($id, $normalized);
+        $this->log->accountChanged($before);
 
         return $this->redirectBackTo($request, $this->param($request, 'returnUrl'), $default,
             $ok ? 'success' : 'error',

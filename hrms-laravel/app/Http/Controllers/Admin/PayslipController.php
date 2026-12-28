@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Controller;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\PayrollService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 // Replaces: hrms-java/.../controller/admin/UploadPayslipController.java
 class PayslipController extends Controller
@@ -18,7 +20,7 @@ class PayslipController extends Controller
     /** @MultipartConfig maxFileSize */
     private const MAX_BYTES = 25 * 1024 * 1024;
 
-    public function __construct(private PayrollService $payroll, private AdminContext $admins) {}
+    public function __construct(private PayrollService $payroll, private AdminContext $admins, private AdminActionNotifier $log) {}
 
     /** The distribution page. A superadmin gets it read-only. */
     public function index(Request $request)
@@ -82,7 +84,10 @@ class PayslipController extends Controller
                 return $this->back($request, false, 'Failed to process upload: the file is too large.');
             }
 
-            return $this->payroll->save($file, $id, $type, $month, $year)
+            $saved = $this->payroll->save($file, $id, $type, $month, $year);
+            $this->logUpload($saved ? [$id] : [], $type, $month, $year);
+
+            return $saved
                 ? $this->back($request, true, "Successfully uploaded {$type} for employee ID #{$id}.")
                 : $this->back($request, false, 'Failed to save payroll record to database.');
         }
@@ -109,15 +114,34 @@ class PayslipController extends Controller
             }
         }
 
-        $count = 0;
+        $saved = [];
 
         foreach ($files as [$id, $file]) {
-            $count += $this->payroll->save($file, $id, $type, $month, $year) ? 1 : 0;
+            if ($this->payroll->save($file, $id, $type, $month, $year)) {
+                $saved[] = $id;
+            }
         }
+        $count = count($saved);
+        $this->logUpload($saved, $type, $month, $year);
 
         return $count > 0
             ? $this->back($request, true, "Successfully uploaded and distributed {$count} payroll document(s).")
             : $this->back($request, false, 'No files were uploaded. Please attach valid files for selected employees.');
+    }
+
+    /** New on request (28 Dec 2026): one e-mail to the admins per upload, with the names but never the files. */
+    private function logUpload(array $userIds, string $type, ?string $month, int $year): void
+    {
+        if ($userIds === []) {
+            return;
+        }
+        $kind = in_array($type, ['EAFORM', 'EA_FORM'], true) ? 'EA Form' : 'Payslip';
+        $names = DB::table('users')->whereIn('id', $userIds)->orderBy('full_name')->get(['full_name', 'email'])
+            ->map(fn ($u) => AdminActionNotifier::name($u))->implode("\n");
+
+        $this->log->done($kind.(count($userIds) === 1 ? '' : 's').' Uploaded', count($userIds).' staff', 'Payroll documents were uploaded in the admin portal. The files are not attached.', [
+            'Document' => $kind, 'Period' => trim(($kind === 'Payslip' ? $month.' ' : '').$year), 'Number of Staff' => (string) count($userIds), 'Staff' => $names,
+        ], 'payslips');
     }
 
     /** The first of these parameters that is not blank. */

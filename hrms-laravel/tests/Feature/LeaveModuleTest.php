@@ -197,6 +197,7 @@ class LeaveModuleTest extends LocalDatabaseTestCase
     public function test_the_approver_email_follows_who_decides(): void
     {
         // Changed 22 Dec 2026 (stakeholders): no supervisor -> the CEO; CEO tier -> the HR Admins; otherwise the supervisor.
+        $this->withoutSavedAdminEmails();
         $resolver = app(\App\Services\RecipientResolver::class);
         $admins = DB::table('super_admins')->where('admin_role', 'HR Admin')->orderBy('id')->pluck('email')->all();
         $ceoId = app(\App\Services\ApproverRules::class)->ceoUserId();

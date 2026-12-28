@@ -2,19 +2,29 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Models\SuperAdmin;
 use App\Models\User;
 use App\Services\AdminContext;
 use App\Services\PdfExport;
+use App\Services\PerformanceService;
+use App\Services\TeamRankingService;
 use App\Services\TeamService;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\View\View;
+use InvalidArgumentException;
 
 // Replaces: hrms-java/HRMS/src/java/com/glosev/hrs/controller/TeamController.java and the page part of web/team.jsp
 class TeamController extends Controller
 {
+    use ReadsParameters;
+
+    private const DENIED = 'Access denied. Supervisor or Management role required.';
+
     public function __construct(private TeamService $team) {}
 
     public function index(Request $request, AdminContext $admins): View|RedirectResponse
@@ -23,24 +33,15 @@ class TeamController extends Controller
         $staff = auth('web')->user();
         $admin = $admins->current();
 
-        // An admin without a staff login acts as user 0 with the role "Super Admin" (Java synthesises that user).
-        $role = $staff !== null ? (string) $staff->roleName() : 'Super Admin';
-        $roleId = $staff !== null ? (int) $staff->role_id : 0;
         $userId = (int) ($staff?->id ?? 0);
-
-        $isCeo = in_array(strtolower($role), ['ceo', 'boss', 'ceo/boss', 'boss/supervisor'], true);
-        $isHod = in_array(strtolower($role), ['hod', 'supervisor'], true) || $roleId === 2;
-        $isSuperAdmin = $admin instanceof SuperAdmin
-            || in_array(strtolower($role), ['super admin', 'superadmin', 'app admin'], true);
-
-        if (! ($isCeo || $isHod || $isSuperAdmin)) {
-            return redirect()->route('dashboard', ['error' => 'Access denied. Supervisor or Management role required.']);
+        $all = $this->seesEveryone($staff, $admin);
+        if ($all === null) {
+            return redirect()->route('dashboard', ['error' => self::DENIED]);
         }
 
         $tab = $request->query('tab');
         $tab = is_string($tab) && trim($tab) !== '' ? $tab : 'members';
 
-        $all = $isCeo || $isSuperAdmin;
         $members = $all ? $this->team->membersForCeo() : $this->team->membersForHod($userId);
         $counts = $this->team->counts($all, $userId);
         $ids = array_map(fn ($m) => (int) $m->id, $members);
@@ -61,10 +62,52 @@ class TeamController extends Controller
             'pendingClaims' => $counts['claims'],
             'pendingActivities' => $counts['activities'],
             'showAiPanel' => true,
+            'rankingTypes' => TeamRankingService::TYPES,
+            'rankingLeaveTypes' => TeamRankingService::LEAVE_TYPES,
             // Attendance correction buttons: a real Superadmin only, never an HR Admin login (2026-12-16).
             'isSuperAdmin' => ($admin instanceof SuperAdmin && $admin->isSuperadmin()) || ($staff?->isSuperadmin() ?? false),
             'todayFormatted' => Carbon::today()->format('l, j F Y'),
             'logo' => PdfExport::logoBase64(),
         ]);
+    }
+
+    /** New on request (2026-12-28), no Java original: the data of the Team Ranking chart, for the same people as the page. */
+    public function ranking(Request $request, AdminContext $admins, TeamRankingService $ranking, PerformanceService $performance): JsonResponse
+    {
+        $staff = auth('web')->user();
+        $all = $this->seesEveryone($staff, $admins->current());
+        if ($all === null) {
+            return response()->json(['error' => self::DENIED], 403);
+        }
+
+        $type = (string) $this->param($request, 'type');
+        try {
+            if (! isset(TeamRankingService::TYPES[$type])) {
+                throw new InvalidArgumentException('Unknown type.');
+            }
+            $period = $performance->period($this->param($request, 'filterType'), $this->param($request, 'dateTarget'), CarbonImmutable::today(), null);
+        } catch (InvalidArgumentException) {
+            return response()->json(['error' => 'Invalid type or period selected.'], 400);
+        }
+
+        $members = $all ? $this->team->membersForCeo() : $this->team->membersForHod((int) $staff->id);
+
+        return response()->json($ranking->build($members, $type, $this->param($request, 'rankBy') === 'DAYS', $period))
+            ->header('Cache-Control', 'no-store');
+    }
+
+    /**
+     * Who may open Team, and whose data they see: true = all staff (CEO, Superadmin), false = direct reports (HOD), null = no access.
+     * An admin without a staff login acts as user 0 with the role "Super Admin" (Java synthesises that user).
+     */
+    private function seesEveryone(?User $staff, ?SuperAdmin $admin): ?bool
+    {
+        $role = strtolower($staff !== null ? (string) $staff->roleName() : 'Super Admin');
+
+        if ($admin !== null || in_array($role, ['ceo', 'boss', 'ceo/boss', 'boss/supervisor', 'super admin', 'superadmin', 'app admin'], true)) {
+            return true;
+        }
+
+        return in_array($role, ['hod', 'supervisor'], true) || (int) $staff->role_id === 2 ? false : null;
     }
 }

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\SuperAdmin;
+use App\Services\AttendanceService;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Tests\LocalDatabaseTestCase;
@@ -250,6 +251,44 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $rejected = $this->actingAs($admin, 'admin')->followingRedirects()->get('/admin/approvals?category=attendance&status=REJECTED')->assertOk()->getContent();
         $this->assertStringContainsString('Rejected', $rejected);
         $this->assertSame(1, DB::table('attendance_logs')->where('id', $rejectId)->whereRaw("amendment_reason LIKE 'Rejected%'")->count());
+    }
+
+    public function test_approving_a_forgotten_clock_out_keeps_a_late_day_late(): void
+    {
+        $employee = $this->staff();
+        $admin = $this->admin('Superadmin');
+        $year = today()->year;
+        $expected = ['10:05:11' => 'LATE', '09:15:30' => 'LATE', '09:15:00' => 'PRESENT', '08:50:00' => 'PRESENT'];
+        $ids = [];
+        foreach (array_keys($expected) as $i => $time) {
+            $day = "$year-01-0".($i + 1);
+            $ids[$time] = DB::table('attendance_logs')->insertGetId(['user_id' => $employee->id, 'attendance_date' => $day,
+                'clock_in_time' => "$day $time", 'status' => 'MISSED_PUNCH', 'work_mode' => 'OFFICE', 'correction_requested' => 1,
+                'proposed_clock_out' => "$day 18:00:00", 'correction_reason' => 'Forgot']);
+        }
+        $late = fn () => app(AttendanceService::class)->lateThisYear($employee->id);
+        $this->assertSame(['days' => 2, 'minutes' => 80], $late());
+
+        // What the Approve buttons on the page send: the clock-in without its seconds.
+        $this->app['auth']->forgetGuards();
+        $page = $this->actingAs($admin, 'admin')->followingRedirects()->get('/admin/approvals?category=attendance&status=PENDING')->assertOk()->getContent();
+        foreach ($expected as $time => $status) {
+            $id = $ids[$time];
+            $this->assertSame(1, preg_match('~name="action" value="approveAttendance" />\s*(<input type="hidden" name="attendance_log_id" value="'.$id.'" />.*?)</form>~s', $page, $form));
+            preg_match_all('~name="(\w+)" value="([^"]*)"~', $form[1], $fields);
+            $this->as($admin, 'approveAttendance', array_combine($fields[1], $fields[2]))->assertLandingContains("request #$id approved");
+
+            $row = DB::table('attendance_logs')->find($id);
+            $this->assertSame([$status, $time, '18:00:00', 0],
+                [$row->status, substr($row->clock_in_time, 11), substr($row->clock_out_time, 11), (int) $row->correction_requested], "clock-in $time");
+        }
+        $this->assertSame(['days' => 2, 'minutes' => 80], $late()); // the dashboard total does not change
+
+        // A clock-in changed by the approval decides for itself.
+        DB::table('attendance_logs')->where('id', $ids['10:05:11'])->update(['status' => 'MISSED_PUNCH']);
+        $this->as($admin, 'approveAttendance', ['attendance_log_id' => $ids['10:05:11'], 'requestedClockIn' => '08:55', 'requestedClockOut' => '18:00']);
+        $row = DB::table('attendance_logs')->find($ids['10:05:11']);
+        $this->assertSame(['PRESENT', '08:55:00'], [$row->status, substr($row->clock_in_time, 11)]);
     }
 
     public function test_activity_amendment_updates_the_record(): void

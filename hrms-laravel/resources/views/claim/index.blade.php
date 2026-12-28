@@ -45,6 +45,15 @@
             font-family: 'Inter', sans-serif;
             font-size: 0.875rem; /* Tailwind text-sm */
             color-scheme: light;
+
+            /* Google draws its focus outline on a very high layer: keep it inside the field, under the top bar (z-index 30) */
+            position: relative;
+            isolation: isolate;
+        }
+
+        /* The field in use lies above the fields and the map below it, so its suggestions stay readable */
+        gmp-place-autocomplete:focus-within {
+            z-index: 20;
         }
 
         /* Maintain the search icon color */
@@ -162,12 +171,12 @@
                                 <span class="material-symbols-outlined text-primary text-[22px]">swap_horiz</span>
                                 <div>
                                     <span class="text-xs font-bold text-gray-900 uppercase tracking-wider block">Trip Type</span>
-                                    <span class="text-[11px] text-gray-500">Select single journey or automated round trip with route reversal</span>
+                                    <span class="text-[11px] text-gray-500">One-way: up to 10 points. Round trip: two points, there and back</span>
                                 </div>
                             </div>
 
                             <!-- Segmented Pill Toggle using Styled Buttons -->
-                            <div class="inline-flex bg-gray-200 p-1 rounded-lg relative z-30" role="group" aria-label="Trip Type" style="pointer-events: auto !important;">
+                            <div class="inline-flex bg-gray-200 p-1 rounded-lg relative z-10" role="group" aria-label="Trip Type" style="pointer-events: auto !important;">
                                 <button type="button" id="btn-one-way"
                                         onclick="setTripType('ONE_WAY')"
                                         class="px-4 py-1.5 rounded-md text-xs font-bold transition-all bg-blue-600 text-white shadow-sm flex items-center justify-center cursor-pointer select-none"
@@ -203,7 +212,7 @@
                             <!-- Point B -->
                             <div class="flex flex-col gap-xs w-full">
                                 <label class="glosev-label" for="destAutocomplete">
-                                    To (Point B) <span class="text-primary">*</span>
+                                    <span id="destLabelText">To (Point B)</span> <span class="text-primary">*</span>
                                 </label>
                                 <input type="hidden" id="destinationInput" name="destination" required />
                                 <div id="destContainer" class="w-full" style="width: 100%; display: block;">
@@ -220,6 +229,24 @@
                                        name="tripDate" type="date" min="{{ $minClaimDate }}" max="{{ $maxClaimDate }}" required />
                             </div>
 
+                        </div>
+
+                        <!-- Stops of a one-way trip (new, 28 Dec 2026): Point C, D, ... are added by claim.js -->
+                        <div id="stopsSection" class="flex flex-col gap-sm">
+                            <div id="stopsContainer" class="grid grid-cols-1 md:grid-cols-3 gap-md"></div>
+                            <div class="flex flex-wrap items-center gap-sm">
+                                <button type="button" id="addStopBtn"
+                                        class="appearance-none inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant text-sm font-semibold
+                                               text-primary hover:border-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors">
+                                    <span class="material-symbols-outlined text-[18px]">add_location_alt</span>
+                                    Add Stop
+                                </button>
+                                <span id="stopsHint" class="text-xs text-secondary">Points are visited in the order entered, up to 10 in total. One-way trips only.</span>
+                            </div>
+                            <div id="stopsBreakdown" class="hidden bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-col gap-2.5">
+                                <span class="text-xs font-bold text-slate-800 uppercase tracking-wider border-b border-slate-200 pb-2">Distance of Each Leg</span>
+                                <div id="stopsLegs" class="flex flex-col gap-2 text-xs"></div>
+                            </div>
                         </div>
 
                         <!-- Round-Trip Route Reversal Breakdown -->
@@ -691,7 +718,7 @@
                     <span class="material-symbols-outlined text-tertiary text-[20px] shrink-0 mt-[2px]"
                           style="font-variation-settings:'FILL' 1;">info</span>
                     <p class="font-body-md text-body-md text-on-surface">
-                        Cash Advance requests require a future <strong>Proposed Date of Use</strong>. Finance is notified 2 days prior to transfer funds, and your receipt must be uploaded within <strong>48 hours</strong> after the Proposed Date of Use.
+                        Once your approver agrees, Finance transfers the money before the <strong>Date of Use</strong>. Afterwards, upload your receipt with the <strong>actual amount used</strong>: within <strong>48 hours</strong> after the Date of Use for a purchase, or within <strong>2 weeks</strong> for an outstation trip. If you used less, the balance is deducted from your next approved claims or returned to Finance. If you used more, the company pays you the difference.
                     </p>
                 </div>
 
@@ -700,6 +727,29 @@
                     <input type="hidden" name="claimType" value="CASH_ADV" />
 
                     <div class="flex flex-col gap-lg">
+
+                        <!-- What the advance is for (new, 28 Dec 2026): it decides the receipt deadline -->
+                        <div class="flex flex-col gap-xs" role="radiogroup" aria-labelledby="cashPurposeLabel">
+                            <span class="glosev-label" id="cashPurposeLabel">
+                                Cash Advance For <span class="text-primary">*</span>
+                            </span>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-md">
+                                @foreach ([\App\Models\CashAdvanceSettlement::PURCHASE => ['shopping_cart', 'Buying items or services'], \App\Models\CashAdvanceSettlement::OUTSTATION => ['luggage', 'Travel and stay away from the office']] as $purpose => [$icon, $about])
+                                <label class="flex items-start gap-sm p-md rounded-lg border border-outline-variant cursor-pointer hover:border-primary transition-colors has-[:checked]:border-primary has-[:checked]:bg-red-50">
+                                    <input type="radio" name="advancePurpose" value="{{ $purpose }}" required
+                                           data-days="{{ \App\Models\CashAdvanceSettlement::EVIDENCE_DAYS[$purpose] }}" data-period="{{ \App\Models\CashAdvanceSettlement::EVIDENCE_PERIOD[$purpose] }}"
+                                           class="mt-1 text-primary focus:ring-primary" />
+                                    <span class="flex-1">
+                                        <span class="flex items-center gap-xs font-semibold text-on-surface">
+                                            <span class="material-symbols-outlined text-[18px] text-primary">{{ $icon }}</span>
+                                            {{ \App\Models\CashAdvanceSettlement::LABELS[$purpose] }}
+                                        </span>
+                                        <span class="block text-xs text-secondary mt-[2px]">{{ $about }}. Receipt within {{ \App\Models\CashAdvanceSettlement::EVIDENCE_PERIOD[$purpose] }} after the date of use.</span>
+                                    </span>
+                                </label>
+                                @endforeach
+                            </div>
+                        </div>
 
                         <!-- Remarks (first, per business rule) -->
                         <div class="flex flex-col gap-xs">
@@ -722,7 +772,7 @@
                                            type="number" min="0.01" step="0.01" placeholder="0.00" required />
                                 </div>
                                 <p class="font-body-sm text-body-sm text-secondary mt-[2px]">
-                                    Receipt must be uploaded within 48 hours after the Date of Use.
+                                    Finance transfers this amount to you before the Date of Use.
                                 </p>
                             </div>
                             <div class="flex flex-col gap-xs">
@@ -732,7 +782,7 @@
                                 <input class="glosev-input cursor-pointer" id="cashProposedDate"
                                        name="proposedDate" type="date" min="{{ $minProposedDate }}" required />
                                 <p class="font-body-sm text-body-sm text-secondary mt-[2px]">
-                                    Must be in the future. Finance is alerted 2 days prior to transfer.
+                                    Must be in the future. <span id="cashDeadlineHint" class="font-semibold"></span>
                                 </p>
                             </div>
                         </div>
@@ -853,6 +903,14 @@
                     <span class="text-blue-600 hover:underline">Click to upload</span> or drag &amp; drop
                 </p>
                 <p class="text-xs text-gray-500 mt-1" id="uploadDocFileNameDisplay">PDF, PNG, JPG (max 10 MB)</p>
+                <p class="text-xs text-gray-500 mt-1">One file only: combine several receipts into one file first.</p>
+            </div>
+
+            <!-- New (28 Dec 2026): what was really spent decides who owes whom -->
+            <div class="flex flex-col gap-1">
+                <label class="text-sm font-semibold text-gray-800" for="uploadActualAmount">Actual Amount Used (RM) <span class="text-red-600">*</span></label>
+                <input type="number" step="0.01" min="0" name="actualAmount" id="uploadActualAmount" class="glosev-input py-2 text-sm" placeholder="0.00" required oninput="showUploadDifference()" />
+                <p class="text-xs text-gray-600" id="uploadDifference" aria-live="polite"></p>
             </div>
 
             <div class="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
@@ -919,6 +977,15 @@
                 <p class="text-[11px] text-gray-500" id="editClaimLinesHint"></p>
             </div>
 
+            <div class="flex flex-col gap-1 hidden" id="editClaimPurposeGroup">
+                <label class="glosev-label font-bold text-xs" for="editClaimPurpose">Cash Advance For <span class="text-primary">*</span></label>
+                <select name="advancePurpose" id="editClaimPurpose" class="glosev-input py-2 text-sm" disabled>
+                    @foreach (\App\Models\CashAdvanceSettlement::LABELS as $purpose => $label)
+                    <option value="{{ $purpose }}">{{ $label }} (receipt within {{ \App\Models\CashAdvanceSettlement::EVIDENCE_PERIOD[$purpose] }})</option>
+                    @endforeach
+                </select>
+            </div>
+
             <div class="flex flex-col gap-1 hidden" id="editClaimLocationGroup">
                 <label class="glosev-label font-bold text-xs" for="editClaimLocation">Location <span class="text-primary">*</span></label>
                 <input type="text" name="location" id="editClaimLocation" class="glosev-input py-2 text-sm" placeholder="e.g. Hilton Hotel Kuala Lumpur / City" />
@@ -974,13 +1041,17 @@
     }
 
     function openUploadModal(btnOrEl) {
-        var id, type, createdStr, approvedStr, proposedStr;
+        var id, type, createdStr, approvedStr, proposedStr, dueStr, period = '48 hours';
+        uploadAdvance = '';
         if (btnOrEl && btnOrEl.getAttribute) {
             id = btnOrEl.getAttribute('data-id');
             type = btnOrEl.getAttribute('data-type') || 'CASH_ADV';
             createdStr = btnOrEl.getAttribute('data-created');
             approvedStr = btnOrEl.getAttribute('data-approved');
             proposedStr = btnOrEl.getAttribute('data-proposed');
+            dueStr = btnOrEl.getAttribute('data-due');
+            period = btnOrEl.getAttribute('data-period') || period;
+            uploadAdvance = btnOrEl.getAttribute('data-amount') || '';
         } else {
             id = btnOrEl;
             type = 'CASH_ADV';
@@ -1005,8 +1076,11 @@
             if (subEl) subEl.textContent = 'Medical certificate must be submitted within 48 hours.';
         } else {
             titleEl.textContent = 'Upload Receipt';
-            if (subEl) subEl.textContent = 'Cash advance receipt must be submitted within 48 hours of Proposed Use Date.';
+            if (subEl) subEl.textContent = 'Cash advance receipt must be uploaded ' + (dueStr ? 'by ' + dueStr + ' (' : '(') + 'within ' + period + ' after the date of use).';
         }
+
+        document.getElementById('uploadActualAmount').value = '';
+        showUploadDifference();
 
         var submitBtn = document.getElementById('uploadModalSubmitBtn');
         var timerSpan = document.getElementById('countdownTimer');
@@ -1014,6 +1088,9 @@
         var allowedHours = 48;
         var baseTimeStr = isMC ? createdStr : (proposedStr || approvedStr || createdStr);
         var baseDate = parseTimestamp(baseTimeStr);
+        // New (28 Dec 2026): the deadline is the end of the due day, which the server calculates from the purpose
+        var dueDate = dueStr ? parseTimestamp(dueStr + ' 23:59:59') : null;
+        timerSpan.classList.remove('font-extrabold', 'text-red-700');
 
         if (uploadCountdownInterval) {
             clearInterval(uploadCountdownInterval);
@@ -1022,18 +1099,16 @@
         function updateCountdown() {
             submitBtn.disabled = false;
             submitBtn.classList.remove('opacity-50', 'cursor-not-allowed');
-            if (!baseDate) {
+            if (!baseDate && !dueDate) {
                 timerSpan.textContent = allowedHours + " hours window";
                 return;
             }
 
             var now = new Date().getTime();
-            var elapsed = now - baseDate.getTime();
-            var totalAllowedMs = allowedHours * 60 * 60 * 1000;
-            var remainingMs = totalAllowedMs - elapsed;
+            var remainingMs = (dueDate ? dueDate.getTime() : baseDate.getTime() + allowedHours * 60 * 60 * 1000) - now;
 
             if (remainingMs <= 0) {
-                timerSpan.textContent = "OVERDUE (Escalation Active — Upload Immediately)";
+                timerSpan.textContent = "OVERDUE (upload immediately)";
                 timerSpan.classList.add('font-extrabold', 'text-red-700');
                 if (uploadCountdownInterval) {
                     clearInterval(uploadCountdownInterval);
@@ -1060,6 +1135,25 @@
         }
         document.getElementById('uploadDocumentModal').classList.add('hidden');
         document.body.classList.remove('overflow-hidden');
+    }
+
+    var uploadAdvance = ''; // the amount of the advance whose receipt is uploaded
+
+    /** Tells at once who owes whom; the server calculates it again. */
+    function showUploadDifference() {
+        var used = document.getElementById('uploadActualAmount').value;
+        var out = document.getElementById('uploadDifference');
+        var advance = Math.round((parseFloat(uploadAdvance) || 0) * 100);
+        if (uploadAdvance === '') { out.textContent = ''; return; }
+        if (used === '' || isNaN(parseFloat(used))) {
+            out.textContent = 'You received RM ' + (advance / 100).toFixed(2) + '. Enter the total of your receipt.';
+            return;
+        }
+        var diff = Math.round(parseFloat(used) * 100) - advance;
+        var rm = 'RM ' + (Math.abs(diff) / 100).toFixed(2);
+        out.textContent = diff === 0 ? 'Exactly the amount you received: nothing more to settle.'
+            : diff > 0 ? rm + ' more than you received: Finance will pay you the difference.'
+            : rm + ' less than you received: it is deducted from your next approved claims, or you can return it to Finance.';
     }
 
     function showUploadedDocName(input) {
@@ -1097,6 +1191,8 @@
         var receiptInput = document.getElementById('editClaimReceipt');
         var needsReceipt = !isAdvance && !editClaim.hasReceipt && ['MILEAGE', 'ACCOMMODATION'].indexOf(typeSelect.value) === -1;
         document.getElementById('editClaimReceiptGroup').classList.toggle('hidden', isAdvance);
+        document.getElementById('editClaimPurposeGroup').classList.toggle('hidden', !isAdvance);
+        document.getElementById('editClaimPurpose').disabled = !isAdvance; // not sent for the other types
         document.getElementById('editClaimReceiptLabel').textContent = needsReceipt ? 'Receipt File (Required)' : 'Receipt File (Optional Replacement)';
         receiptInput.required = needsReceipt;
 
@@ -1203,6 +1299,7 @@
 
         document.getElementById('editClaimId').value = id || '';
         document.getElementById('editClaimReceipt').value = '';
+        document.getElementById('editClaimPurpose').value = btn.getAttribute('data-purpose') || 'PURCHASE';
         // A mileage claim needs a route, so another claim cannot be turned into one.
         document.querySelector('#editClaimType option[value="MILEAGE"]').disabled = type !== 'MILEAGE';
         if (type) document.getElementById('editClaimType').value = type;
@@ -1258,6 +1355,11 @@
                 tripBreakdown: btn.getAttribute('data-trip-breakdown'),
                 approvedAt:    btn.getAttribute('data-approved-at'),
                 escalation:    btn.getAttribute('data-escalation'),
+                purpose:       btn.getAttribute('data-purpose-label'),
+                receiptDue:    btn.getAttribute('data-due'),
+                actualAmount:  btn.getAttribute('data-actual-amount'),
+                awaitingTransfer: btn.getAttribute('data-awaiting-transfer') === '1',
+                advanceReceipt: btn.getAttribute('data-advance-receipt'),
                 amendedAt:     btn.getAttribute('data-amended-at'),
                 amendedReason: btn.getAttribute('data-amended-reason'),
                 blockedAt:     btn.getAttribute('data-blocked-at'),

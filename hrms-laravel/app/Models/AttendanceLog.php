@@ -75,8 +75,12 @@ class AttendanceLog extends Model
 
     public function overtimeText(): string
     {
-        $minutes = $this->overtimeMinutes();
+        return self::durationText($this->overtimeMinutes());
+    }
 
+    /** "0 hrs", "45 mins", "1 hr", "2 hrs" or "2h 15m". */
+    public static function durationText(int $minutes): string
+    {
         if ($minutes <= 0) {
             return '0 hrs';
         }

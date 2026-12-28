@@ -70,6 +70,30 @@ class EmailService
         ])->render();
     }
 
+    /**
+     * New (28 Dec 2026): the detail lines of an e-mail, escaped. A value is text, or [old, new] for something that changed;
+     * empty values are left out.
+     *
+     * @param  array<string, string|array{0: ?string, 1: ?string}|null>  $values  label => value
+     */
+    public function rows(array $values): string
+    {
+        $text = fn (?string $value) => trim((string) $value) !== '' ? nl2br(e(trim($value)), false) : 'none';
+        $lines = [];
+        foreach ($values as $label => $value) {
+            if (is_array($value) && trim((string) $value[0]) === trim((string) $value[1])) {
+                $value = $value[1];
+            }
+            if (is_array($value)) {
+                $lines[] = '<strong>'.e($label).':</strong> '.$text($value[0]).' &rarr; <strong>'.$text($value[1]).'</strong>';
+            } elseif (trim((string) $value) !== '') {
+                $lines[] = '<strong>'.e($label).':</strong> '.$text($value);
+            }
+        }
+
+        return implode('<br>', $lines);
+    }
+
     /** A link into the application, based on APP_URL (Java: APP_BASE_URL). */
     public function url(string $path = ''): string
     {

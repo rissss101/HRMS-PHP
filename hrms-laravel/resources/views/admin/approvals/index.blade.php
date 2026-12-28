@@ -21,7 +21,8 @@
             'claim' => in_array($s, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'INCOMPLETE'], true),
             default => $s === 'PENDING',
         };
-        $approved = $kind === 'claim' ? in_array($s, ['APPROVED', 'COMPLETED'], true) : $s === 'APPROVED';
+        // AWAITING_PAYOUT is an approved claim: it was shown as "Rejected" here (B103, fixed 28 Dec 2026)
+        $approved = $kind === 'claim' ? in_array($s, ['APPROVED', 'AWAITING_PAYOUT', 'COMPLETED'], true) : $s === 'APPROVED';
         if ($pending) {
             return ['<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>', 'Pending', 'bg-amber-50 text-amber-700 border border-amber-200'];
         }
@@ -51,7 +52,7 @@
         ['outstation', 'OUTSTATION', $pendingActivitiesCount, 'Pending Requests', 'M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0'],
         ['statutory', 'STATUTORY', $pendingStatutoryCount, 'Pending Requests', 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'],
         ['banking', 'BANKING', $pendingBankCount, 'Pending Requests', 'M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10zm4 4v4m4-4v4m4-4v4'],
-        ['transfers', 'PENDING TRANSFER', $pendingTransfersCount, 'T-Minus 2 Days', 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
+        ['transfers', 'PENDING TRANSFER', $pendingTransfersCount, 'Due within 2 days', 'M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z'],
     ];
     $filters = [['PENDING', 'Pending', 'bg-primary text-white shadow-sm'], ['APPROVED', 'Approved', 'bg-primary text-white shadow-sm'],
         ['REJECTED', 'Rejected', 'bg-primary text-white shadow-sm'], ['ALL', 'All Records', 'bg-primary text-white shadow-sm']];
@@ -138,12 +139,12 @@
         @endforeach
     </div>
 
-    <!-- ═══ SECTION: PENDING TRANSFER (Cash Advance T-Minus 2 Days) ═══ -->
+    <!-- ═══ SECTION: PENDING TRANSFER (cash advances not transferred yet) ═══ -->
     <div id="section-transfers" class="category-section hidden mb-8">
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined icon-filled text-primary text-[20px]">payments</span>
-                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Pending Transfer — Approved Cash Advances (T-Minus 2 Days) ({{ $pendingTransfers->count() }})</h2>
+                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Pending Transfer — Approved Cash Advances ({{ $pendingTransfers->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
@@ -152,8 +153,8 @@
                     <div class="w-12 h-12 rounded-full bg-red-50 text-primary flex items-center justify-center mx-auto mb-3">
                         <span class="material-symbols-outlined text-2xl">account_balance_wallet</span>
                     </div>
-                    <p class="text-sm font-bold text-gray-900">No cash advances requiring transfer today</p>
-                    <p class="text-xs text-gray-400 mt-1">Approved cash advances with a Proposed Use Date 2 days from today will appear here automatically.</p>
+                    <p class="text-sm font-bold text-gray-900">No cash advances requiring transfer</p>
+                    <p class="text-xs text-gray-400 mt-1">Approved cash advances to be used within 2 days appear here until Finance has transferred them.</p>
                 </div>
             @else
                 <div class="overflow-x-auto">
@@ -178,7 +179,7 @@
                                 <td class="px-4 py-3.5 text-gray-600 max-w-xs truncate">{{ $tr->remarks }}</td>
                                 <td class="px-5 py-3.5 text-right">
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
-                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Pending Transfer (T-2 Days)
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span> Pending Transfer
                                     </span>
                                 </td>
                             </tr>
@@ -831,6 +832,7 @@
             <p class="font-body-md text-body-md text-on-surface font-semibold text-primary">RM {{ $money($req->amount) }}</p>
         </div>
     </div>
+    @include('claim._advance', ['claim' => $req])
     <div>
         <p class="font-label-sm text-label-sm text-secondary uppercase tracking-wider mb-xs">Remarks / Reason</p>
         <p class="font-body-md text-body-md text-on-surface bg-surface-container-lowest p-sm rounded-lg border border-outline-variant break-words">{{ ! empty($req->remarks) ? $req->remarks : 'No remarks provided.' }}</p>
@@ -883,7 +885,7 @@
                     <span class="origin-text-class text-sm font-semibold text-gray-900 block break-words">{{ $req->origin }}</span>
                 </div>
                 <div class="break-words">
-                    <span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Destination (Point B)</span>
+                    <span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Destination (Point {{ chr(66 + max(0, count($req->tripLegs()) - 1)) }})</span>
                     <span class="dest-text-class text-sm font-semibold text-gray-900 block break-words">{{ $req->destination }}</span>
                 </div>
                 <div class="col-span-1 md:col-span-2 pt-2 border-t border-gray-200 flex justify-between items-center">
@@ -896,8 +898,9 @@
                     </div>
                 </div>
             </div>
+            @include('claim._legs', ['claim' => $req])
             <p class="font-label-sm text-label-sm text-secondary uppercase tracking-wider mt-3 mb-1">Route Map Preview</p>
-            <div class="modal-route-map w-full h-48 rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-center">
+            <div data-trip="{{ $req->isRoundTrip() ? '' : $req->trip_breakdown }}" class="modal-route-map w-full h-48 rounded-xl border border-gray-200 bg-gray-50 flex items-center justify-center">
                 <span class="text-xs text-secondary">Loading route preview...</span>
             </div>
             <div class="modal-toll-container mt-4 border-t border-gray-200 pt-4">
@@ -1182,52 +1185,6 @@
         switchCategory({{ \Illuminate\Support\Js::from($currentCategory !== '' ? $currentCategory : 'attendance') }});
     });
 
-    // ── Google Maps Route Preview Calculation ──────────────────────────────
-    async function renderModalRoute(origin, destination, mapContainer) {
-        if (!mapContainer) return;
-        mapContainer.innerHTML = '';
-
-        if (typeof google === 'undefined' || !google.maps) {
-            mapContainer.innerHTML = '<div class="p-4 text-center text-xs text-gray-500">Google Maps Platform API is loading...</div>';
-            return;
-        }
-        if (!origin || !destination || origin.trim() === '' || destination.trim() === '' || origin.trim() === 'N/A' || destination.trim() === 'N/A') {
-            mapContainer.innerHTML = '<div class="p-4 text-center text-xs text-gray-400">No route coordinates specified for this claim.</div>';
-            return;
-        }
-
-        try {
-            const { Map } = await google.maps.importLibrary("maps");
-            const { Route } = await google.maps.importLibrary("routes");
-            const map = new Map(mapContainer, { zoom: 7, center: { lat: 3.1390, lng: 101.6869 }, mapTypeControl: false, streetViewControl: false, fullscreenControl: true });
-            const { routes } = await Route.computeRoutes({ origin: origin.trim(), destination: destination.trim(), travelMode: 'DRIVING', fields: ['distanceMeters', 'path'] });
-
-            if (routes && routes.length > 0) {
-                const primaryRoute = routes[0];
-                if (typeof primaryRoute.createPolyline === 'function') {
-                    primaryRoute.createPolyline({ map: map, strokeColor: '#b7131a', strokeWeight: 5 });
-                } else if (primaryRoute.path) {
-                    const { Polyline } = await google.maps.importLibrary("maps");
-                    new Polyline({ path: primaryRoute.path, map: map, strokeColor: '#b7131a', strokeWeight: 5 });
-                }
-                if (primaryRoute.viewport) {
-                    map.fitBounds(primaryRoute.viewport);
-                } else if (primaryRoute.bounds) {
-                    map.fitBounds(primaryRoute.bounds);
-                }
-            } else {
-                mapContainer.innerHTML = '<div class="p-4 text-center text-xs text-amber-600">No driving route found between these locations.</div>';
-            }
-        } catch (err) {
-            console.warn('Superadmin Route.computeRoutes failed for modal:', err);
-            const note = document.createElement('div');
-            note.className = 'p-4 text-center text-xs text-amber-600';
-            note.textContent = 'Unable to display route: ' + (err.message || 'Lookup error');
-            mapContainer.innerHTML = '';
-            mapContainer.appendChild(note);
-        }
-    }
-
     // ── View Details modals (shared GlosevModal, same look as the Approval page) ──
     function openModal(claimId) {
         const src = document.getElementById('claim-body-' + claimId);
@@ -1250,7 +1207,7 @@
                 if (mapContainer) {
                     mapContainer.innerHTML = '';
                     if (originText && destText && originText !== 'N/A' && destText !== 'N/A') {
-                        setTimeout(() => { renderModalRoute(originText, destText, mapContainer); }, 150);
+                        setTimeout(() => { GlosevModal.renderRoute(originText, destText, mapContainer, mapContainer.getAttribute('data-trip')); }, 150);
                     } else {
                         mapContainer.innerHTML = '<div class="p-4 text-center text-xs text-gray-400">No route coordinates specified for this claim.</div>';
                     }

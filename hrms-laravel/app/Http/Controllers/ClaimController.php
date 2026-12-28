@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Concerns\ReadsUploads;
+use App\Models\CashAdvanceSettlement;
 use App\Models\User;
 use App\Services\AdminContext;
 use App\Services\ClaimNotifier;
@@ -33,6 +34,8 @@ class ClaimController extends Controller
     private const DB_ERROR = 'A database error occurred. Please try again.';
 
     private const RECEIPT_REQUIRED = 'A receipt is required for this type of claim. Please attach a PDF, PNG, or JPG file.';
+
+    private const PURPOSE_REQUIRED = 'Please select what the cash advance is for: Purchase or Outstation.';
 
     public function __construct(private ClaimService $claims) {}
 
@@ -148,7 +151,11 @@ class ClaimController extends Controller
 
         $purchaseDate = null;
         $proposedDate = null;
+        $purpose = null;
         if ($type === 'ADVANCE') {
+            if (($purpose = $this->purpose($request)) === null) { // new (28 Dec 2026)
+                return $this->error(self::PURPOSE_REQUIRED);
+            }
             $proposedText = null;
             foreach ([$this->param($request, 'proposedDate'), $this->param($request, 'useDate'), $purchaseText] as $candidate) {
                 if ($candidate !== null && trim($candidate) !== '') {
@@ -209,6 +216,22 @@ class ClaimController extends Controller
             // S7: the total is the sum of the items, as the form calculates it.
             $amount = $this->claims->verified($amount, $this->claims->itemsTotal($items));
         } elseif ($type === 'MILEAGE') {
+            // New (28 Dec 2026): a one-way trip may have stops; a round trip is Point A to Point B and back.
+            if ($breakdown !== null && is_array($sent = json_decode($breakdown, true)) && isset($sent['points'])) {
+                if ($tripType !== 'ONE_WAY') {
+                    return $this->error('Extra points can only be added to a one-way trip.');
+                }
+                $stops = $this->claims->readStops($breakdown);
+                if (! is_array($stops)) {
+                    return $this->error($stops === 'tooMany'
+                        ? 'A trip can have at most '.ClaimService::MAX_POINTS.' points.'
+                        : 'The route could not be read. Please select the points again.');
+                }
+                $breakdown = $stops['json'];
+                $origin = $stops['points'][0];
+                $destination = $stops['points'][count($stops['points']) - 1];
+                $distance ??= '0.00'; // replaced by the sum of the legs below
+            }
             $tolls = $this->tolls($request);
             // S7: the amount is 0.65 per km plus the tolls, as the form calculates it.
             $totals = $this->claims->mileageTotals($tripType, $distance, $breakdown, array_column($tolls, 'amount'));
@@ -241,8 +264,8 @@ class ClaimController extends Controller
         ];
 
         try {
-            $claimId = $user === null ? null : DB::transaction(function () use ($type, $data, $items, $tolls, $file, $userId, $needsReceipt) {
-                $claimId = $type === 'PURCHASE' ? $this->claims->submitPurchase($data, $items) : $this->claims->submit($data, $tolls);
+            $claimId = $user === null ? null : DB::transaction(function () use ($type, $data, $items, $tolls, $file, $userId, $needsReceipt, $purpose) {
+                $claimId = $type === 'PURCHASE' ? $this->claims->submitPurchase($data, $items) : $this->claims->submit($data, $tolls, $purpose);
 
                 if ($claimId !== null && $file !== null) {
                     try {
@@ -271,7 +294,7 @@ class ClaimController extends Controller
         $notifier->submitted($user, $type, $amount);
 
         return $this->success($type === 'ADVANCE'
-            ? 'Cash Advance submitted. Awaiting manager approval. Once approved, you will need to upload your receipt.'
+            ? 'Cash Advance submitted. Awaiting manager approval. After use, upload your receipt within '.CashAdvanceSettlement::EVIDENCE_PERIOD[$purpose].'.'
             : 'Claim submitted successfully and is awaiting supervisor approval.');
     }
 
@@ -287,11 +310,8 @@ class ClaimController extends Controller
         }
 
         $existing = $this->claims->find($claimId);
-        if ($existing !== null && $existing->isAwaitingProposedDate()) {
-            return $this->error('Receipt can only be uploaded on or after the Proposed Use Date ('.$existing->effectiveProposedDate()->format('Y-m-d').').');
-        }
-        if ($existing !== null && $existing->isBeforeApproval()) { // B8
-            return $this->error('Receipt can only be uploaded after the cash advance has been approved.');
+        if (($refusal = $this->claims->evidenceRefusal($existing)) !== null) { // B8
+            return $this->error($refusal);
         }
 
         $file = $this->upload($request, 'receiptFile', 'receipt');
@@ -300,6 +320,10 @@ class ClaimController extends Controller
         }
         if (! $this->isImageOrPdf($file)) {
             return $this->error('Invalid file type. Please upload a PDF, PNG, or JPG file (max 5 MB).');
+        }
+        [$actualAmount, $problem] = $this->claims->actualAmount($this->param($request, 'actualAmount'));
+        if ($problem !== null) {
+            return $this->error($problem);
         }
 
         $userId = (int) ($this->staff()?->id ?? 0);
@@ -312,7 +336,7 @@ class ClaimController extends Controller
             return $this->error('Receipt was not uploaded. Please try again.');
         }
 
-        return $this->claims->uploadReceipt($claimId, $userId, $url)
+        return $this->claims->uploadReceipt($claimId, $userId, $url, $actualAmount)
             ? $this->success('Receipt uploaded and claim marked as Completed. Awaiting final acknowledgement.')
             : $this->error('Failed to upload receipt. Please ensure the claim is in APPROVED or INCOMPLETE status.');
     }
@@ -352,6 +376,13 @@ class ClaimController extends Controller
             return $this->error('Invalid claim type: '.$typeRaw);
         }
         $oldType = self::TYPES[strtoupper((string) $existing->claim_type)] ?? (string) $existing->claim_type;
+
+        // New (28 Dec 2026): an advance keeps its purpose when the form does not send one; another type turned into one needs it.
+        $purpose = null;
+        if ($type === 'ADVANCE' && ($purpose = $this->purpose($request)
+            ?? ($oldType === 'ADVANCE' && trim((string) $this->param($request, 'advancePurpose')) === '' ? $existing->advancePurpose() : null)) === null) {
+            return $this->error(self::PURPOSE_REQUIRED);
+        }
 
         // B37: the lines are edited with the claim, and a claim with lines always totals what its lines add up to.
         $linesSent = $this->param($request, 'linesEdited') === '1';
@@ -472,7 +503,7 @@ class ClaimController extends Controller
             $values += ['origin' => null, 'destination' => null, 'total_distance' => null, 'trip_type' => 'ONE_WAY', 'trip_breakdown' => null];
         }
 
-        return $this->claims->updatePending($claimId, $userId, $values, $items, $tolls)
+        return $this->claims->updatePending($claimId, $userId, $values, $items, $tolls, $purpose)
             ? $this->success("Claim #$claimId successfully updated.")
             : $this->error('Failed to update claim. It may no longer be in PENDING status.');
     }
@@ -531,6 +562,14 @@ class ClaimController extends Controller
         }
 
         return $tolls;
+    }
+
+    /** What a cash advance is for (new, 28 Dec 2026), or null when it is missing or not on the list. */
+    private function purpose(Request $request): ?string
+    {
+        $value = strtoupper(trim((string) $this->param($request, 'advancePurpose')));
+
+        return isset(CashAdvanceSettlement::LABELS[$value]) ? $value : null;
     }
 
     private function date(string $value): ?CarbonImmutable

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Models\SuperAdmin;
 use App\Models\User;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\ApprovalService;
 use App\Services\ConflictDetectionService;
@@ -29,7 +30,7 @@ class ApprovalController extends Controller
 
     private const APPROVER_ROLES = ['hod', 'ceo', 'boss', 'ceo/boss', 'supervisor', 'boss/supervisor'];
 
-    public function __construct(private ApprovalService $approvals) {}
+    public function __construct(private ApprovalService $approvals, private AdminActionNotifier $adminLog) {}
 
     public function index(Request $request, LeaveSweepService $sweep, AdminContext $admins, ConflictDetectionService $conflicts): View|RedirectResponse
     {
@@ -164,6 +165,7 @@ class ApprovalController extends Controller
                 try {
                     if ($this->approvals->approve($type, $id, $by)) {
                         $done++;
+                        $this->logIfAdmin($admins, $type, $id, true);
                     }
                 } catch (InsufficientBalanceException $e) {
                     $balanceError ??= $e->getMessage(); // that leave stays pending
@@ -218,12 +220,23 @@ class ApprovalController extends Controller
             } else {
                 return $this->back($typeText, 'Unknown action: '.$action);
             }
+            if ($success) {
+                $this->logIfAdmin($admins, $type, $id, strcasecmp($action, 'Approve') === 0);
+            }
         }
 
         return $success
             ? redirect()->route('approvals.index', ['success' => 'true', 'type' => $typeText, 'action' => $action]
                 + (isset($balanceError) ? ['error' => 'Some requests were not approved: '.$balanceError] : []))
             : $this->back($typeText, 'Action failed. The record may have already been processed.');
+    }
+
+    /** New (28 Dec 2026): HR Admin may decide the CEO's requests here too; the admins are e-mailed as for the admin portal's own page. */
+    private function logIfAdmin(AdminContext $admins, ?string $type, int $id, bool $approved): void
+    {
+        if ($admins->current()?->isHrAdmin() && $this->approvals->isCeoApplication($type, $id)) {
+            $this->adminLog->ceoRequestDecided($type, $id, $approved);
+        }
     }
 
     /**

@@ -288,19 +288,24 @@ class ClaimModuleTest extends LocalDatabaseTestCase
     public function test_cash_advance_needs_a_future_date_and_takes_no_receipt_file(): void
     {
         $user = $this->staff();
-        $form = ['claimType' => 'CASH_ADV', 'amount' => '500', 'remarks' => 'Trip', 'proposedDate' => $this->today()];
+        $form = ['claimType' => 'CASH_ADV', 'amount' => '500', 'remarks' => 'Trip', 'proposedDate' => $this->today(), 'advancePurpose' => 'OUTSTATION'];
+
+        foreach (['', 'HOLIDAY'] as $purpose) { // new (28 Dec 2026)
+            $this->submit($user, ['advancePurpose' => $purpose, 'proposedDate' => $this->today(7)] + $form)->assertSessionHas('error', 'Please select what the cash advance is for: Purchase or Outstation.');
+        }
 
         $this->submit($user, $form)->assertSessionHas('error', 'Proposed Date of Use must be in the future.');
         $this->submit($user, ['proposedDate' => ''] + $form)->assertSessionHas('error', 'Proposed Date of Use is required for Cash Advance requests.');
         $this->submit($user, ['proposedDate' => 'soon'] + $form)->assertSessionHas('error', 'Invalid Proposed Date of Use format.');
 
         $this->submit($user, ['proposedDate' => $this->today(7), 'receipt' => UploadedFile::fake()->create('r.pdf', 5, 'application/pdf')] + $form)
-            ->assertSessionHas('message', 'Cash Advance submitted. Awaiting manager approval. Once approved, you will need to upload your receipt.');
+            ->assertSessionHas('message', 'Cash Advance submitted. Awaiting manager approval. After use, upload your receipt within 2 weeks.');
 
         $claim = $this->last($user);
         $this->assertSame(['ADVANCE', 'PENDING_SV', $this->today(7), $this->today(7), null], [
             $claim->claim_type, $claim->status, $claim->purchase_date, $claim->proposed_date, $claim->receipt_url,
         ]);
+        $this->assertSame(['OUTSTATION', null], [DB::table('cash_advance_settlements')->where('claim_id', $claim->id)->value('purpose'), DB::table('cash_advance_settlements')->where('claim_id', $claim->id)->value('paid_at')]);
     }
 
     public function test_mileage_total_is_checked_on_the_server_and_tolls_are_saved(): void
@@ -384,19 +389,23 @@ class ClaimModuleTest extends LocalDatabaseTestCase
         $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => UploadedFile::fake()->create('x.exe', 1, 'application/x-msdownload')])
             ->assertSessionHas('error', 'Invalid file type. Please upload a PDF, PNG, or JPG file.');
 
-        $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf()])
+        foreach (['' => 'Actual amount used is required.', 'abc' => 'Invalid actual amount. Please enter a valid number.', '-1' => 'Actual amount used cannot be negative.'] as $typed => $message) {
+            $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf(), 'actualAmount' => (string) $typed])->assertSessionHas('error', $message);
+        }
+        $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf(), 'actualAmount' => '9.50'])
             ->assertRedirect(route('claim.index'))
             ->assertSessionHas('message', 'Receipt uploaded successfully. Your cash advance has been routed for manager verification.');
 
         $row = DB::table('claims')->where('id', $due)->first();
         $this->assertSame(['PENDING_VERIFICATION', 0], [$row->status, (int) $row->performance_penalty]);
+        $this->assertSame('9.50', DB::table('cash_advance_settlements')->where('claim_id', $due)->value('actual_amount'));
         $this->assertMatchesRegularExpression('#^Claim/receipt_'.$user->id.'_'.$due.'_[0-9a-f]{8}\.pdf$#', $row->receipt_url);
 
         // Somebody else's claim, and one that is already waiting, cannot take a receipt
         $stranger = $this->staff();
         $this->actingAs($stranger)->post('/documents/upload', ['id' => (string) $early, 'type' => 'CASH_ADV', 'documentFile' => $pdf()])
             ->assertSessionHas('error');
-        $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf()])
+        $this->actingAs($user)->post('/documents/upload', ['id' => (string) $due, 'type' => 'CASH_ADV', 'documentFile' => $pdf(), 'actualAmount' => '9.50'])
             ->assertSessionHas('error', 'Failed to update document. Please ensure the record is currently in INCOMPLETE or APPROVED status.');
     }
 
@@ -407,7 +416,7 @@ class ClaimModuleTest extends LocalDatabaseTestCase
 
         $this->actingAs($user)->post('/claims/receipt', ['claimId' => 'x'])->assertSessionHas('error', 'Invalid claim ID format.');
         $this->actingAs($user)->post('/claims/receipt', ['claimId' => (string) $due])->assertSessionHas('error', 'Please select a receipt file to upload.');
-        $this->actingAs($user)->post('/claims/receipt', ['claimId' => (string) $due, 'receiptFile' => UploadedFile::fake()->createWithContent('a.pdf', 'X')->mimeType('application/pdf')])
+        $this->actingAs($user)->post('/claims/receipt', ['claimId' => (string) $due, 'actualAmount' => '10', 'receiptFile' => UploadedFile::fake()->createWithContent('a.pdf', 'X')->mimeType('application/pdf')])
             ->assertSessionHas('message', 'Receipt uploaded and claim marked as Completed. Awaiting final acknowledgement.');
         $this->assertSame('PENDING_VERIFICATION', DB::table('claims')->where('id', $due)->value('status'));
     }

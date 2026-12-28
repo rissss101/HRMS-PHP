@@ -108,26 +108,18 @@ class PerformanceService
             'subdivision' => $subdivision, 'labels' => $labels, 'startMonth' => $startMonth];
     }
 
-    /**
-     * Changed on request (2026-12-21, P10): HR Admin, Superadmin, CEO and HOD. A HOD sees only the staff who report to them,
-     * as on the Team page and in the AI review. False = no access, null = everyone, a number = that manager's direct reports.
-     */
-    public function scopeFor(?SuperAdmin $admin, ?User $user): int|null|false
+    /** Changed on request (2026-12-28): admins only. From 2026-12-21 (P10) the CEO and HODs had it too; they now have Team Ranking. */
+    public function mayView(?SuperAdmin $admin, ?User $user): bool
     {
-        if ($admin?->isHrAdmin() || $admin?->isSuperadmin() || $user?->isSuperadmin() || $user?->isCeo()) {
-            return null;
-        }
-
-        return $user?->isHod() ? (int) $user->id : false;
+        return $admin?->isHrAdmin() || $admin?->isSuperadmin() || $user?->isSuperadmin();
     }
 
     /**
      * The JSON payload of /api/admin/performance.
      *
-     * @param  list<int>  $selected  empty means everyone in scope
-     * @param  int|null  $managerId  only this manager's direct reports; null means everyone
+     * @param  list<int>  $selected  empty means everyone
      */
-    public function aggregate(array $period, string $category, array $selected, ?int $managerId = null): array
+    public function aggregate(array $period, string $category, array $selected): array
     {
         [$label, $unit] = self::CATEGORIES[$category];
         $roster = array_map(fn ($r) => [
@@ -137,8 +129,7 @@ class PerformanceService
             'department' => $r->department_name,
         ], DB::select("SELECT u.id, u.full_name, COALESCE(u.department_id, 0) AS department_id, COALESCE(d.name, '-') AS department_name
             FROM users u LEFT JOIN departments d ON d.id = u.department_id
-            WHERE u.account_status IN ('ENABLED', 'ACTIVE') ".($managerId !== null ? 'AND u.manager_id = ? ' : '').'ORDER BY u.full_name ASC',
-            $managerId !== null ? [$managerId] : []));
+            WHERE u.account_status IN ('ENABLED', 'ACTIVE') ORDER BY u.full_name ASC"));
 
         $targets = array_values(array_filter($roster, fn ($e) => $selected === [] || in_array($e['id'], $selected, true)));
         $summaries = $this->summaries($period['start'], $period['end']);

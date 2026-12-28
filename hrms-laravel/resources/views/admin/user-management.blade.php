@@ -101,7 +101,7 @@
                         $status = $emp->registration !== null ? 'PENDING' : strtoupper((string) $emp->account_status);
                         [$badgeCss, $badgeText] = match (true) {
                             $emp->registration === 'AWAITING_APPROVAL' => ['adm-badge-amber', 'Awaiting approval'],
-                            $emp->registration === 'CODE_SENT' => ['adm-badge-blue', 'Code sent'],
+                            $emp->registration === 'LINK_SENT' => ['adm-badge-blue', 'Link sent'],
                             $status === 'ENABLED' => ['adm-badge-green', 'Active'],
                             $status === 'DISABLED' => ['adm-badge-red', 'Disabled'],
                             default => ['adm-badge-gray', $emp->account_status ?? 'Unknown'],
@@ -125,11 +125,23 @@
                         <td class="adm-td text-right whitespace-nowrap">
                             @if ($role === 'Superadmin')
                                 @if ($emp->registration !== null)
-                                    <a href="{{ route('admin.activations') }}#section-{{ $emp->registration === 'CODE_SENT' ? 'code-sent' : 'awaiting' }}" class="adm-btn adm-btn-sm adm-btn-secondary">
+                                    <a href="{{ route('admin.activations') }}#section-{{ $emp->registration === 'LINK_SENT' ? 'link-sent' : 'awaiting' }}" class="adm-btn adm-btn-sm adm-btn-secondary">
                                         Review
                                         <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
                                     </a>
                                 @else
+                                    @if ($emp->has_authenticator)
+                                    <form method="POST" action="{{ route('admin.users.authenticator.reset') }}" class="inline m-0">
+                                        @csrf
+                                        <input type="hidden" name="userId" value="{{ $emp->id }}" />
+                                        <input type="hidden" name="returnUrl" value="{{ $returnUrl }}" />
+                                        <button type="submit" class="adm-btn adm-btn-sm adm-btn-secondary" title="For a lost or new phone"
+                                                onclick="return confirm({{ \Illuminate\Support\Js::from('Reset the authenticator of '.$emp->full_name.'? The app on their old phone stops working, and they scan a new QR code at their next sign-in.') }});">
+                                            <span class="material-symbols-outlined text-[16px]">phonelink_erase</span>
+                                            Reset authenticator
+                                        </button>
+                                    </form>
+                                    @endif
                                     <form method="POST" action="{{ route('admin.users.toggle') }}" class="inline m-0">
                                         @csrf
                                         <input type="hidden" name="userId" value="{{ $emp->id }}" />

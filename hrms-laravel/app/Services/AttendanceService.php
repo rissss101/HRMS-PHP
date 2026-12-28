@@ -15,22 +15,58 @@ use Illuminate\Support\Facades\DB;
  */
 class AttendanceService
 {
-    private const OFFICE_LAT = 3.1106256053309664;
+    /**
+     * Office attendance is accepted inside any one of these areas: name, latitude, longitude, radius in metres.
+     * Java knows the Glosev Office only; PDN and Polisas were added on request (2026-12-28).
+     */
+    private const OFFICE_AREAS = [
+        ['Glosev Office', 3.1106256053309664, 101.66569647961381, 50.0],
+        ['PDN', 3.173301594976001, 101.70638065263081, 50.0],
+        ['Polisas', 3.862073, 103.316798, 500.0],
+    ];
 
-    private const OFFICE_LNG = 101.66569647961381;
-
-    public const MAX_OFFICE_DISTANCE_METERS = 50.0;
+    /** The shift starts at 9:00, here as minutes of the day (Java: SHIFT_START). */
+    private const SHIFT_START = 9 * 60;
 
     /** Clock-ins after this time are LATE. */
     private const GRACE_LIMIT = '09:15:00';
 
-    public function distanceFromOffice(float $lat, float $lng): float
+    /** Null inside any of the office areas, otherwise the message with the nearest one. */
+    public function outOfOfficeRange(float $lat, float $lng): ?string
     {
-        $dLat = deg2rad(self::OFFICE_LAT - $lat);
-        $dLng = deg2rad(self::OFFICE_LNG - $lng);
-        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat)) * cos(deg2rad(self::OFFICE_LAT)) * sin($dLng / 2) ** 2;
+        $nearest = null;
+
+        foreach (self::OFFICE_AREAS as [$name, $areaLat, $areaLng, $radius]) {
+            $distance = $this->distance($lat, $lng, $areaLat, $areaLng);
+
+            if ($distance <= $radius) {
+                return null;
+            }
+            if ($nearest === null || $distance < $nearest[1]) {
+                $nearest = [$name, $distance, $radius];
+            }
+        }
+
+        return sprintf('Out of Office Range: You are %2$.1fm away from %1$s (allowed radius: %3$.1fm).', ...$nearest);
+    }
+
+    /** Haversine, in metres. */
+    private function distance(float $lat, float $lng, float $toLat, float $toLng): float
+    {
+        $dLat = deg2rad($toLat - $lat);
+        $dLng = deg2rad($toLng - $lng);
+        $a = sin($dLat / 2) ** 2 + cos(deg2rad($lat)) * cos(deg2rad($toLat)) * sin($dLng / 2) ** 2;
 
         return 6371000.0 * 2 * atan2(sqrt($a), sqrt(1 - $a));
+    }
+
+    /** True while the user is clocked in today in Office mode: clocking out then needs an office area too. */
+    public function clockOutNeedsOffice(int $userId): bool
+    {
+        $log = AttendanceLog::where('user_id', $userId)->where('attendance_date', today()->toDateString())
+            ->whereNotNull('clock_in_time')->first();
+
+        return $log !== null && $log->mode() === 'OFFICE';
     }
 
     /** Past days with a clock-in and no clock-out become MISSED_PUNCH when the page is viewed. */
@@ -91,6 +127,38 @@ class AttendanceService
         ];
     }
 
+    /**
+     * New on request (2026-12-26), no Java equivalent: how late the user clocked in this year, all days added up, for the
+     * dashboard. A late day counts from the start of the shift, in whole minutes, as the pages show the time. A missed
+     * clock-out replaces the LATE mark but not the late arrival, so those days count too. A day that was given another
+     * status (PRESENT, HALF_DAY, ON_LEAVE, ACTIVITY, ABSENT) does not.
+     *
+     * @return array{days: int, minutes: int}
+     */
+    public function lateThisYear(int $userId): array
+    {
+        $late = $this->lateLogs([$userId], today()->year.'-01-01', today()->year.'-12-31');
+
+        return ['days' => $late->count(), 'minutes' => $late->sum('late_minutes')];
+    }
+
+    /**
+     * The late days of these people from $start to $end (Y-m-d), newest first, each with its late_minutes. The rule above,
+     * shared by the dashboard and the Team Ranking chart.
+     *
+     * @param  array<int, int>  $userIds
+     * @return Collection<int, AttendanceLog>
+     */
+    public function lateLogs(array $userIds, string $start, string $end): Collection
+    {
+        return AttendanceLog::whereIn('user_id', $userIds)
+            ->whereBetween('attendance_date', [$start, $end])
+            ->whereIn('status', ['LATE', 'MISSED_PUNCH'])
+            ->whereTime('clock_in_time', '>', self::GRACE_LIMIT)
+            ->orderByDesc('attendance_date')->get()
+            ->each(fn (AttendanceLog $log) => $log->late_minutes = $log->clock_in_time->hour * 60 + $log->clock_in_time->minute - self::SHIFT_START);
+    }
+
     public function approvedLeaveOn(int $userId, Carbon $date): ?string
     {
         $leave = DB::table('leave_requests')->where('user_id', $userId)->where('status', 'APPROVED')
@@ -114,10 +182,16 @@ class AttendanceService
             : ($activity->activity_name ?? 'Approved Activity');
     }
 
+    /** LATE or PRESENT, by the time of the clock-in. */
+    public function statusFor(Carbon $clockIn): string
+    {
+        return $clockIn->format('H:i:s') > self::GRACE_LIMIT ? 'LATE' : 'PRESENT';
+    }
+
     /** One row per user per day; clocking in again updates the location and work mode. */
     public function clockIn(int $userId, ?string $workMode, string $location, ?string $lat, ?string $lng, ?string $remarks): bool
     {
-        $status = now()->format('H:i:s') > self::GRACE_LIMIT ? 'LATE' : 'PRESENT';
+        $status = $this->statusFor(now());
 
         return $this->attempt(fn () => DB::statement(
             "INSERT INTO attendance_logs
@@ -192,7 +266,7 @@ class AttendanceService
         return $this->attempt(fn () => AttendanceLog::where('id', $logId)->update([
             'clock_out_time' => $log->proposed_clock_out->format('Y-m-d H:i:s'),
             'total_hours' => $this->hoursBetween($log->clock_in_time, $log->proposed_clock_out),
-            'status' => $log->clock_in_time->format('H:i:s') > self::GRACE_LIMIT ? 'LATE' : 'PRESENT',
+            'status' => $this->statusFor($log->clock_in_time),
             'correction_requested' => 0,
         ]));
     }

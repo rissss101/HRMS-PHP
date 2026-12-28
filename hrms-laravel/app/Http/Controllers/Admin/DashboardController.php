@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Controller;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\AdminService;
 use App\Services\ApprovalService;
@@ -20,7 +21,7 @@ class DashboardController extends Controller
 {
     use ReadsParameters;
 
-    public function __construct(private AdminService $admin, private ApprovalService $approvals) {}
+    public function __construct(private AdminService $admin, private ApprovalService $approvals, private AdminActionNotifier $log) {}
 
     public function index(Request $request, AdminContext $admins, LeaveSweepService $sweep): View
     {
@@ -90,7 +91,11 @@ class DashboardController extends Controller
             return $this->back('error', $refusal);
         }
 
-        return $this->admin->setStatus($id, strtoupper(trim($status)))
+        $before = $this->log->account($id);
+        $done = $this->admin->setStatus($id, strtoupper(trim($status)));
+        $this->log->accountChanged($before);
+
+        return $done
             ? $this->back('success', 'Employee status updated to '.AdminService::storedStatus($status).'.')
             : $this->back('error', 'Failed to update employee status.');
     }
@@ -114,7 +119,11 @@ class DashboardController extends Controller
             return $this->back('error', $refusal);
         }
 
-        return $this->admin->setRole($uid, $rid)
+        $before = $this->log->account($uid);
+        $done = $this->admin->setRole($uid, $rid);
+        $this->log->accountChanged($before);
+
+        return $done
             ? $this->back('success', 'Employee role updated successfully.')
             : $this->back('error', 'Failed to update employee role.');
     }
@@ -153,6 +162,9 @@ class DashboardController extends Controller
 
         $approver = (int) $admins->current()->id;
         $ok = $approve ? $this->approvals->approve($type, $id, $approver) : $this->approvals->reject($type, $id, $approver);
+        if ($ok) {
+            $this->log->ceoRequestDecided($type, $id, $approve);
+        }
 
         return $ok
             ? $this->back('success', 'CEO '.$type.' request #'.$id.' successfully '.($approve ? 'approved' : 'rejected').'.')

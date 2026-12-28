@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttendanceLog;
 use App\Models\User;
+use App\Services\AttendanceService;
 use App\Services\DashboardService;
 use App\Services\NotificationService;
 use App\Services\ReminderService;
@@ -13,8 +15,9 @@ use Throwable;
 // Replaces: hrms-java/HRMS/web/dashboard.jsp (scriptlet part; the page has no servlet)
 class DashboardController extends Controller
 {
-    public function index(Request $request, DashboardService $dash, NotificationService $notifications, ReminderService $reminders): View
-    {
+    public function index(
+        Request $request, DashboardService $dash, AttendanceService $attendance, NotificationService $notifications, ReminderService $reminders,
+    ): View {
         /** @var User $user */
         $user = $request->user();
 
@@ -27,6 +30,7 @@ class DashboardController extends Controller
 
         $hour = (int) now()->format('G');
         $pending = $isSupervisor ? $dash->pendingCounts() : ['leaves' => 0, 'claims' => 0, 'activity' => 0];
+        $late = $attendance->lateThisYear($user->id);
 
         $unread = collect();
         try {
@@ -50,6 +54,8 @@ class DashboardController extends Controller
             'currentYear' => (int) now()->format('Y'),
             'currentMonth' => now()->format('F'),
             'balances' => $dash->leaveBalances($user->id),
+            'lateDays' => $late['days'],
+            'lateTime' => AttendanceLog::durationText($late['minutes']),
             'isSupervisor' => $isSupervisor,
             'pending' => $pending,
             'totalPending' => array_sum($pending),

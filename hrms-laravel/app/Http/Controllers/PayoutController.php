@@ -11,6 +11,7 @@ use App\Services\ClaimNotifier;
 use App\Services\ClaimService;
 use App\Services\FileVault;
 use App\Services\PayoutService;
+use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,7 @@ use Throwable;
  * signed in through the staff login) and every other staff member are refused.
  * JSON keys: kept as the Java camelCase names (claimType, receiptUrl, ...) so the page script is unchanged.
  * block() is new (stakeholders, 22 Dec 2026): Finance blocks the payment of approved claims, with a required remark.
+ * New (28 Dec 2026): action=recordRepayment records money a staff member paid back from a cash advance.
  */
 class PayoutController extends Controller
 {
@@ -112,7 +114,8 @@ class PayoutController extends Controller
         return response()->json([
             'success' => true, 'transactionId' => $id,
             'claims' => $this->payouts->claimsForTransaction($id)->map(fn (Claim $c) => [
-                'id' => $c->id, 'claimType' => $c->claim_type, 'amount' => (float) $this->money($c->amount),
+                'id' => $c->id, 'claimType' => $c->claim_type, 'amount' => (float) $this->money($c->paid_amount),
+                'kind' => $c->is_transfer ? 'TRANSFER' : ($c->advanceDifference() !== null ? 'DIFFERENCE' : 'CLAIM'),
                 'purchaseDate' => $c->purchase_date?->format('Y-m-d') ?? '', 'remarks' => $c->remarks,
             ])->all(),
         ]);
@@ -131,14 +134,18 @@ class PayoutController extends Controller
         ])->all());
     }
 
-    /** POST: individual or bulk payout with a mandatory proof-of-payment file. */
+    /**
+     * POST: individual or bulk payout with a mandatory proof-of-payment file. New (28 Dec 2026): with a total below zero
+     * only action=recordRepayment is accepted (the file is the proof of the repayment); a total of zero needs no file.
+     */
     public function process(Request $request): JsonResponse|RedirectResponse
     {
         if (($denied = $this->denied($request)) !== null) {
             return $denied;
         }
         $action = $this->param($request, 'action');
-        if ($action !== null && trim($action) !== '' && strcasecmp($action, 'processPayout') !== 0) {
+        $repayment = strcasecmp((string) $action, 'recordRepayment') === 0;
+        if ($action !== null && trim($action) !== '' && ! $repayment && strcasecmp($action, 'processPayout') !== 0) {
             return $this->jsonError('Unknown action: '.$action, 400);
         }
 
@@ -159,34 +166,45 @@ class PayoutController extends Controller
             return $this->fail($ajax, 400, 'At least one claim must be selected for payout.');
         }
 
-        $file = $this->receipt($request);
-        if ($file === null) {
-            return $this->fail($ajax, 400, 'Proof of payment receipt file is mandatory.');
-        }
-        $name = (string) $file->getClientOriginalName();
-        $extension = str_contains($name, '.') ? strtolower(substr($name, (int) strrpos($name, '.'))) : '.pdf';
-        if (! in_array($extension, self::EXTENSIONS, true)) {
-            return $this->fail($ajax, 400, 'Only PDF, PNG, JPG, or WEBP receipts are permitted.');
-        }
         $shownTotal = ClaimService::money($this->param($request, 'shownTotal')); // B51
+        $sign = $shownTotal === null ? 1 : bccomp($shownTotal, '0', 2);
+
+        $file = $this->receipt($request);
+        if ($file === null && $sign !== 0) {
+            return $this->fail($ajax, 400, $repayment ? 'Proof of the repayment is mandatory.' : 'Proof of payment receipt file is mandatory.');
+        }
+        $stored = '';
+        if ($file !== null) {
+            $name = (string) $file->getClientOriginalName();
+            $extension = str_contains($name, '.') ? strtolower(substr($name, (int) strrpos($name, '.'))) : '.pdf';
+            if (! in_array($extension, self::EXTENSIONS, true)) {
+                return $this->fail($ajax, 400, 'Only PDF, PNG, JPG, or WEBP receipts are permitted.');
+            }
+            $stored = 'payout_'.$staffId.'_'.(int) (microtime(true) * 1000).'_'.substr(Str::uuid()->toString(), 0, 8).$extension;
+        }
         if ($shownTotal === null) {
             return $this->fail($ajax, 400, 'The payout total is missing. Please reload the page and try again.');
         }
-
-        $stored = 'payout_'.$staffId.'_'.(int) (microtime(true) * 1000).'_'.substr(Str::uuid()->toString(), 0, 8).$extension;
-        if (! app(FileVault::class)->store($file, 'Payout', $stored)) {
-            return $this->fail($ajax, 500, 'Failed to save receipt file to storage.');
+        if ($repayment !== ($sign < 0)) {
+            return $this->fail($ajax, 400, $repayment
+                ? 'There is no balance to return in the selected claims. Please reload the page and try again.'
+                : 'The staff member owes the company more than the selected claims, so there is nothing to pay out. Use Record Repayment, or wait for their next approved claims.');
         }
 
+        if ($file !== null && ! app(FileVault::class)->store($file, 'Payout', $stored)) {
+            return $this->fail($ajax, 500, 'Failed to save receipt file to storage.');
+        }
+        $drop = fn () => $stored === '' || Storage::disk('uploads')->delete('Payout/'.$stored);
+
         try {
-            $transaction = $this->payouts->process($staffId, $claimIds, 'Payout/'.$stored, $this->processedBy(), $shownTotal);
-        } catch (PayoutTotalChangedException $e) {
-            Storage::disk('uploads')->delete('Payout/'.$stored);
+            $transaction = $this->payouts->process($staffId, $claimIds, $stored === '' ? '' : 'Payout/'.$stored, $this->processedBy(), $shownTotal);
+        } catch (PayoutTotalChangedException|DomainException $e) {
+            $drop();
 
             return $this->fail($ajax, 409, 'Payout was not processed. '.$e->getMessage());
         } catch (Throwable $e) {
             report($e);
-            Storage::disk('uploads')->delete('Payout/'.$stored); // the payout was rolled back, so the slip goes too
+            $drop(); // the payout was rolled back, so the slip goes too
             // The detailed reason goes to the log; the page gets a plain message.
             $message = $e instanceof InvalidArgumentException || $e instanceof LogicException
                 ? 'One or more selected claims are no longer awaiting payout. Please reload the page and try again.'
@@ -195,16 +213,24 @@ class PayoutController extends Controller
             return $this->fail($ajax, 500, 'Payout was not processed. '.$message);
         }
 
+        // New (23 Dec 2026): the staff member is e-mailed that the claims are complete and the money was released.
+        app(ClaimNotifier::class)->paidOut((int) $transaction->id);
+
         $total = ClaimService::money((string) $transaction->total_amount) ?? '0.00';
+        $message = match ($sign) {
+            -1 => 'Repayment of RM '.ltrim($total, '-').' successfully recorded',
+            0 => 'Claims successfully settled. No payment was needed',
+            default => 'Payout of RM '.$total.' successfully processed',
+        };
         if ($ajax) {
             return response()->json([
-                'success' => true, 'message' => 'Payout of RM '.$total.' successfully processed.',
+                'success' => true, 'message' => $message.'.',
                 'transactionId' => $transaction->id, 'staffId' => $transaction->staff_id, 'claimCount' => count($claimIds),
                 'totalAmount' => (float) $total, 'receiptUrl' => $transaction->receipt_url,
             ]);
         }
 
-        return redirect()->route('payouts.index', ['success' => 'Payout of RM '.$total.' successfully processed (Ref #'.$transaction->id.').']);
+        return redirect()->route('payouts.index', ['success' => $message.' (Ref #'.$transaction->id.').']);
     }
 
     /**
@@ -240,6 +266,8 @@ class PayoutController extends Controller
 
         try {
             $result = $this->payouts->block($staffId, $claimIds, $reason, (int) auth('web')->id());
+        } catch (DomainException $e) {
+            return $this->fail($ajax, 409, 'Payment was not blocked. '.$e->getMessage());
         } catch (InvalidArgumentException|LogicException $e) {
             report($e);
 
@@ -362,6 +390,11 @@ class PayoutController extends Controller
             'claimType' => $c->claim_type,
             'claimTypeLabel' => $c->typeLabel(),
             'amount' => (float) $this->money($c->amount),
+            // New (28 Dec 2026): what Finance settles now; for a cash advance with evidence only the difference
+            'payAmount' => (float) $c->payoutAmount(),
+            'kind' => $c->isAwaitingTransfer() ? 'TRANSFER' : ($c->advanceDifference() !== null ? 'DIFFERENCE' : 'CLAIM'),
+            'purpose' => $c->isAdvance() && $c->advance !== null ? $c->advancePurposeLabel() : '',
+            'actualAmount' => $c->advance?->actual_amount !== null ? (float) $c->advance->actual_amount : null,
             'status' => $c->status,
             'remarks' => $c->remarks,
             'purchaseDate' => $c->purchase_date?->format('Y-m-d') ?? '',

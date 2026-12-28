@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Controller;
 use App\Models\SuperAdmin;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminApprovalService;
 use App\Services\AdminContext;
 use App\Services\ApprovalService;
@@ -29,7 +30,7 @@ class ApprovalController extends Controller
 {
     use ReadsParameters;
 
-    public function __construct(private AdminApprovalService $admin, private ApprovalService $approvals) {}
+    public function __construct(private AdminApprovalService $admin, private ApprovalService $approvals, private AdminActionNotifier $log) {}
 
     public function index(Request $request, LeaveSweepService $sweep, AdminContext $admins, ConflictDetectionService $conflicts): View|RedirectResponse
     {
@@ -197,6 +198,7 @@ class ApprovalController extends Controller
         if (! $done) {
             return $this->landing(['category' => $category, 'error' => 'Action failed. The record may have already been processed.']);
         }
+        $this->log->ceoRequestDecided($type, $id, $approve);
 
         return $this->landing(['category' => $category, 'status' => 'PENDING',
             'success' => 'CEO '.$type.' request #'.$id.' successfully '.($approve ? 'approved' : 'rejected').'.']);
@@ -216,9 +218,14 @@ class ApprovalController extends Controller
             return $this->go('activities', null, 'Error amending activity: '.$this->numberError($this->param($request, 'activityId')));
         }
 
+        $before = $this->log->activity($id);
         $done = $this->admin->amendActivity($id, $this->param($request, 'activityName'), $this->param($request, 'activityDate'),
             $this->param($request, 'startTime'), $this->param($request, 'endTime'), $this->param($request, 'location'),
             $this->param($request, 'clientName'), $this->param($request, 'activityDetails'), $who['id']);
+
+        if ($done) {
+            $this->log->activityAmended($before);
+        }
 
         return $done ? $this->go('activities', 'ALL', null, "Activity record #$id successfully amended.")
             : $this->go('activities', null, "Failed to amend activity #$id.");
@@ -277,8 +284,12 @@ class ApprovalController extends Controller
         }
         $date = $this->date($this->param($request, 'purchaseDate'), true);
 
-        $done = $date !== false && $this->admin->amendClaim($id, $who['id'], $this->param($request, 'claimType'), $amount, $date,
-            (string) $this->param($request, 'remarks'), $reason);
+        try {
+            $done = $date !== false && $this->admin->amendClaim($id, $who['id'], $this->param($request, 'claimType'), $amount, $date,
+                (string) $this->param($request, 'remarks'), $reason);
+        } catch (\LogicException $e) { // a transferred cash advance (new, 28 Dec 2026)
+            return $this->go('claims', null, $e->getMessage());
+        }
 
         return $done ? $this->go('claims', 'APPROVED', null, "Approved Claim #$id successfully amended with audit trail recorded.")
             : $this->go('claims', null, "Failed to amend claim #$id. Record must be in APPROVED/COMPLETED status.");
@@ -332,6 +343,7 @@ class ApprovalController extends Controller
         if (! $done) {
             return $this->go($kind, null, "Failed to process $kind ".($bank ? 'amendment' : 'change').' request #'.$id.'.');
         }
+        $this->log->detailsRequestDecided($bank, $id, $approve, $remarks);
 
         $text = $approve
             ? ($bank ? "$label request #$id approved and employee active profile updated." : "$label request #$id approved and employee records updated.")
@@ -370,7 +382,11 @@ class ApprovalController extends Controller
         $out = $this->admin->parseDateTimeOrTime($base, $this->param($request, 'requestedClockOut') ?? $this->param($request, 'clockOutTime'));
         $remarks = $this->param($request, 'remarks') ?? $this->param($request, 'amendmentReason');
 
+        $before = $this->log->attendance($id);
         $done = $approve ? $this->admin->approveAttendance($id, $in, $out, $who['id'], $remarks) : $this->admin->rejectAttendance($id, $who['id'], $remarks);
+        if ($done) {
+            $this->log->attendanceChanged('Attendance Correction '.($approve ? 'Approved' : 'Rejected'), $before, $remarks);
+        }
 
         return $done
             ? $this->go('attendance', 'ALL', null, "Attendance amendment request #$id ".($approve ? 'approved and timeline updated.' : 'rejected.'))
@@ -403,8 +419,14 @@ class ApprovalController extends Controller
         $status = $this->param($request, 'status');
         $mode = $this->param($request, 'workMode');
 
+        $before = $this->log->attendance($id);
         $done = $attendance->amend($id, $inTime, $outTime, $status !== null && trim($status) !== '' ? $status : null,
-            $mode !== null && trim($mode) !== '' ? $mode : null, $reason, $who['id'] > 0 ? $who['id'] : null);
+            $mode !== null && trim($mode) !== '' ? $mode : null, $reason,
+            session(AdminContext::VIA_STAFF) ? $who['id'] : null); // S6: the column points at users, so an admin account is stored as NULL
+
+        if ($done) {
+            $this->log->attendanceChanged('Attendance Record Amended', $before, $reason);
+        }
 
         return $done ? $this->go('attendance', 'ALL', null, "Attendance record #$id successfully amended.")
             : $this->go('attendance', null, "Failed to amend attendance #$id.");

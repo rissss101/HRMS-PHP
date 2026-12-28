@@ -81,7 +81,7 @@
                         <div class="adm-avatar">{{ strtoupper(mb_substr((string) $emp->full_name, 0, 1)) }}</div>
                         <div class="flex-1 min-w-[12rem]">
                             <p class="text-sm font-bold text-gray-900">{{ $emp->full_name }}
-                                <span class="adm-badge {{ $emp->registration === 'CODE_SENT' ? 'adm-badge-blue' : 'adm-badge-amber' }} ml-1">{{ $emp->registration === 'CODE_SENT' ? 'Code sent' : 'Awaiting approval' }}</span>
+                                <span class="adm-badge {{ $emp->registration === 'LINK_SENT' ? 'adm-badge-blue' : 'adm-badge-amber' }} ml-1">{{ $emp->registration === 'LINK_SENT' ? 'Link sent' : 'Awaiting approval' }}</span>
                             </p>
                             <p class="text-xs text-gray-500">{{ $emp->email }} · {{ $emp->dept_name ?? 'No department' }} · {{ $emp->role_name ?? '—' }}
                                 @if ($emp->created_at) · registered {{ \Illuminate\Support\Carbon::parse($emp->created_at)->diffForHumans() }}@endif

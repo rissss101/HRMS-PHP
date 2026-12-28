@@ -72,6 +72,53 @@ class AttendanceModuleTest extends LocalDatabaseTestCase
         $north('3.1110303')->assertSessionHas('success'); // 45 m
     }
 
+    /** Points due north of the centre, just inside and just outside the radius (1 degree of latitude = 111,195 m). */
+    public function test_office_clock_in_is_accepted_in_any_of_the_three_areas(): void
+    {
+        foreach ([['Glosev Office', 3.1106256053309664, '101.66569647961381', 50], ['PDN', 3.173301594976001, '101.70638065263081', 50],
+            ['Polisas', 3.862073, '103.316798', 500]] as [$name, $lat, $lng, $radius]) {
+            $user = $this->staff();
+            $at = fn (int $metres) => $this->actingAs($user)->post('/attendance/clock-in',
+                ['workMode' => 'OFFICE', 'lat' => (string) ($lat + $metres / 111195), 'lng' => $lng]);
+
+            $at($radius + 5)->assertSessionHas('error',
+                'Out of Office Range: You are '.($radius + 5).".0m away from $name (allowed radius: $radius.0m).");
+            $this->assertNull($this->log($user), $name);
+            $at($radius - 5)->assertSessionHas('success');
+            $this->assertNotNull($this->log($user), $name);
+        }
+    }
+
+    public function test_office_clock_out_needs_an_office_area(): void
+    {
+        $user = $this->staff();
+        $out = fn (array $data) => $this->actingAs($user)->post('/attendance/clock-out', $data);
+        $this->actingAs($user)->post('/attendance/clock-in', self::OFFICE + ['workMode' => 'OFFICE'])->assertSessionHas('success');
+
+        $out(['remarks' => 'clinic'])->assertSessionHas('error', 'Location not detected: allow location access and try again to clock out.');
+        $out(['lat' => 'abc', 'lng' => '101.6656965'])->assertSessionHas('error', 'Location not detected: allow location access and try again to clock out.');
+        $out(['lat' => '1e999', 'lng' => '1e999'])->assertSessionHas('error');
+        $out(['lat' => '3.1111202', 'lng' => '101.66569647961381', 'remarks' => 'clinic'])->assertSessionHas('error',
+            'Out of Office Range: You are 55.0m away from Glosev Office (allowed radius: 50.0m).');
+        $this->assertNull($this->log($user)->clock_out_time);
+        $this->actingAs($user)->get('/attendance')->assertOk()->assertSee('value="clinic"', false) // the typed reason is kept
+            ->assertSee('id="clockOutLat"', false)->assertSee('you can only clock out at an office location');
+
+        // Any area will do, not only the one of the clock-in.
+        $out(['lat' => '3.173301594976001', 'lng' => '101.70638065263081'])->assertSessionHas('success', 'Successfully clocked out. Total hours recorded.');
+        $this->assertNotNull($this->log($user)->clock_out_time);
+    }
+
+    public function test_wfh_and_outstation_clock_out_anywhere(): void
+    {
+        foreach (['WFH', 'OUTSTATION'] as $mode) {
+            $user = $this->staff();
+            $this->actingAs($user)->post('/attendance/clock-in', ['workMode' => $mode, 'lat' => '5.4', 'lng' => '100.3'])->assertSessionHas('success');
+            $this->actingAs($user)->get('/attendance')->assertOk()->assertDontSee('id="clockOutLat"', false);
+            $this->actingAs($user)->post('/attendance/clock-out')->assertSessionHas('success');
+        }
+    }
+
     public function test_no_clock_in_without_a_location(): void
     {
         $user = $this->staff();

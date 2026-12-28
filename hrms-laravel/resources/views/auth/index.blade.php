@@ -1,6 +1,12 @@
 {{-- Replaces: hrms-java/HRMS/web/auth.jsp --}}
 @php
-    $initialCard = ['register' => 'registerCard', 'forgot' => 'forgotCard', 'activate' => 'activateCard'][$view] ?? 'loginCard';
+    // Two cards exist only when the controller allows them, never via ?view=: the reset card (behind a valid e-mailed link)
+    // and the authenticator card (behind a valid activation link, or after the right password).
+    $initialCard = match (true) {
+        $resetAction !== null => 'resetCard',
+        $authenticator !== null => 'authenticatorCard',
+        default => ['register' => 'registerCard', 'forgot' => 'forgotCard'][$view] ?? 'loginCard',
+    };
     $toastMessage = $errorMsg ?? $successMsg;
     $toastBg = $errorMsg !== null
         ? 'bg-error-container border-outline-variant text-on-error-container'
@@ -428,15 +434,23 @@ RIGHT PANEL — SPA Auth Forms
                         <div id="pwChecklist" class="pw-checklist hidden">
                             <div id="pwCheck-length" class="pw-check-item">
                                 <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
-                                <span>At least 8 characters</span>
+                                <span>At least 14 characters</span>
+                            </div>
+                            <div id="pwCheck-uppercase" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains an uppercase letter (A&ndash;Z)</span>
+                            </div>
+                            <div id="pwCheck-lowercase" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains a lowercase letter (a&ndash;z)</span>
                             </div>
                             <div id="pwCheck-number" class="pw-check-item">
                                 <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
-                                <span>Contains a number (0&ndash;9)</span>
+                                <span>Contains at least 2 numbers (0&ndash;9)</span>
                             </div>
                             <div id="pwCheck-special" class="pw-check-item">
                                 <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
-                                <span>Contains a special character (!@#$%&hellip;)</span>
+                                <span>Contains at least 2 special characters (!@#$%&hellip;)</span>
                             </div>
                             <div id="pwCheck-notCommon" class="pw-check-item">
                                 <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
@@ -502,7 +516,7 @@ RIGHT PANEL — SPA Auth Forms
                         <p
                             class="font-body-md text-body-md text-secondary">
                             Enter your registered work email. We'll send
-                            a temporary password to your inbox.
+                            a password reset link to your inbox.
                         </p>
                     </div>
 
@@ -542,7 +556,7 @@ RIGHT PANEL — SPA Auth Forms
                                 <span
                                     class="material-symbols-outlined text-[20px]"
                                     style="font-variation-settings: 'FILL' 1;">send</span>
-                                Send Temporary Password
+                                Send Reset Link
                             </button>
                         </div>
                     </form>
@@ -562,10 +576,70 @@ RIGHT PANEL — SPA Auth Forms
                     </div>
                 </div><!-- /#forgotCard -->
 
+                @if ($authenticator !== null)
                 <!-- ---------------------------------------------------------------
-                CARD 4 — ACTIVATE ACCOUNT  (hidden by default)
+                CARD 4 — AUTHENTICATOR APP  (changed on request, 2026-12-26: Java
+                asked for the e-mailed activation code here)
                 --------------------------------------------------------------- -->
-                <div id="activateCard" class="auth-card hidden w-full max-w-[440px]
+                <div id="authenticatorCard" class="auth-card w-full max-w-[440px]
+                     bg-surface-container-lowest border border-outline-variant
+                     rounded-xl p-lg md:p-xl
+                     shadow-[0_12px_24px_-12px_rgba(0,0,0,0.05)]">
+
+                    <div class="mb-lg text-center md:text-left">
+                        <div class="inline-flex items-center justify-center
+                             w-12 h-12 rounded-xl bg-primary-fixed mb-md">
+                            <span
+                                class="material-symbols-outlined text-primary text-[24px]"
+                                style="font-variation-settings: 'FILL' 1;">{{ $authenticator['setUp'] ? 'qr_code_scanner' : 'phonelink_lock' }}</span>
+                        </div>
+                        <h2 class="font-headline-lg-mobile md:font-headline-lg
+                            text-headline-lg-mobile md:text-headline-lg
+                            text-on-surface mb-xs">
+                            {{ $authenticator['setUp'] ? 'Set Up Your Authenticator' : 'Enter Your Code' }}
+                        </h2>
+                        <p
+                            class="font-body-md text-body-md text-secondary">
+                            {{ $authenticator['setUp']
+                                ? 'Connect an authenticator app to your account. You will need its code each time you sign in.'
+                                : 'Open your authenticator app and enter the 6-digit code for Glosev HRMS.' }}
+                        </p>
+                    </div>
+
+                    @include('auth._authenticator', [
+                        'inputClass' => 'w-full px-sm py-[10px] bg-surface-container-lowest border border-outline-variant rounded
+                                         text-on-surface placeholder:text-secondary-fixed-dim
+                                         focus:outline-none focus:border-on-surface focus:ring-0 transition-colors duration-200',
+                        'buttonClass' => 'w-full bg-primary text-on-primary font-label-sm text-label-sm uppercase tracking-wider
+                                          h-[48px] px-6 rounded-md flex justify-center items-center gap-2
+                                          hover:bg-primary-container active:scale-[0.98] transition-all duration-200
+                                          focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2
+                                          focus:ring-offset-surface-container-lowest shadow-sm',
+                    ])
+
+                    <!-- Footer: a real link, so the signed address is left behind -->
+                    <div
+                        class="mt-xl pt-lg border-t border-surface-variant text-center">
+                        <p
+                            class="font-body-md text-body-md text-secondary">
+                            @if (! $authenticator['setUp'])
+                            Lost your phone? Ask the Super Admin to reset your authenticator.<br />
+                            @endif
+                            <a href="{{ route('login') }}"
+                               class="text-on-surface font-semibold hover:underline focus:outline-none">
+                                Back to Sign In
+                            </a>
+                        </p>
+                    </div>
+                </div><!-- /#authenticatorCard -->
+                @endif
+
+                @if ($resetAction !== null)
+                <!-- ---------------------------------------------------------------
+                CARD 5 — SET A NEW PASSWORD  (new; only rendered behind a valid
+                e-mailed reset link)
+                --------------------------------------------------------------- -->
+                <div id="resetCard" class="auth-card hidden w-full max-w-[440px]
                      bg-surface-container-lowest border border-outline-variant
                      rounded-xl p-lg md:p-xl
                      shadow-[0_12px_24px_-12px_rgba(0,0,0,0.05)]">
@@ -575,77 +649,140 @@ RIGHT PANEL — SPA Auth Forms
                              w-12 h-12 rounded-xl bg-primary-fixed mb-md">
                             <span
                                 class="material-symbols-outlined text-primary text-[24px]"
-                                style="font-variation-settings: 'FILL' 1;">mark_email_read</span>
+                                style="font-variation-settings: 'FILL' 1;">password</span>
                         </div>
                         <h2 class="font-headline-lg-mobile md:font-headline-lg
                             text-headline-lg-mobile md:text-headline-lg
                             text-on-surface mb-xs">
-                            Verify Your Account
+                            Set a New Password
                         </h2>
                         <p
                             class="font-body-md text-body-md text-secondary">
-                            Enter the 6-digit activation code sent to
-                            your email address.
+                            Choose a new password for your account.
                         </p>
                     </div>
 
-                    <form id="activateForm" action="{{ route('auth.activate') }}" method="POST"
+                    <form id="resetForm" action="{{ $resetAction }}" method="POST"
                           class="flex flex-col gap-lg" novalidate>
                         @csrf
-                        <input type="hidden" name="action"
-                               value="activate" />
-                        <input type="hidden" name="email"
-                               value="{{ $activeEmail }}" />
 
-                        <!-- Activation Code -->
+                        <!-- Account (read-only; also lets password managers save the new password) -->
                         <div class="flex flex-col gap-xs">
                             <label
                                 class="font-label-sm text-label-sm text-on-surface uppercase"
-                                for="activateCode">Activation
-                                Code</label>
-                            <input id="activateCode" name="code"
-                                   type="text" placeholder="000000"
-                                   required class="w-full px-sm py-[10px] text-center tracking-[0.5em] font-mono text-xl
-                                   bg-surface-container-lowest border border-outline-variant rounded
-                                   text-on-surface
-                                   placeholder:text-secondary-fixed-dim placeholder:tracking-normal placeholder:font-sans placeholder:text-base
-                                   focus:outline-none focus:border-on-surface focus:ring-0
-                                   transition-colors duration-200" />
+                                for="resetEmail">Work Email</label>
+                            <input id="resetEmail" type="email" value="{{ $resetEmail }}"
+                                   readonly autocomplete="username" class="w-full px-sm py-[10px]
+                                   bg-surface-container-low border border-outline-variant rounded
+                                   font-body-md text-body-md text-secondary
+                                   focus:outline-none focus:ring-0" />
+                        </div>
+
+                        <!-- New Password -->
+                        <div class="flex flex-col gap-xs">
+                            <label
+                                class="font-label-sm text-label-sm text-on-surface uppercase"
+                                for="resetPassword">New Password</label>
+                            <div class="relative">
+                                <input id="resetPassword" name="password"
+                                       type="password"
+                                       placeholder="Create a strong password"
+                                       required autocomplete="new-password"
+                                       class="w-full px-sm py-[10px] pr-10
+                                       bg-surface-container-lowest border border-outline-variant rounded
+                                       font-body-md text-body-md text-on-surface
+                                       placeholder:text-secondary-fixed-dim
+                                       focus:outline-none focus:border-on-surface focus:ring-0
+                                       transition-colors duration-200" />
+                                <button type="button"
+                                        aria-label="Toggle password visibility"
+                                        onclick="togglePasswordVisibility('resetPassword', this)"
+                                        class="absolute right-sm top-1/2 -translate-y-1/2
+                                        text-secondary hover:text-on-surface
+                                        transition-colors focus:outline-none">
+                                    <span
+                                        class="material-symbols-outlined text-[20px]">visibility_off</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Confirm New Password -->
+                        <div class="flex flex-col gap-xs mt-2">
+                            <label class="font-label-sm text-label-sm text-on-surface uppercase" for="resetConfirmPassword">Confirm New Password</label>
+                            <div class="relative">
+                                <input id="resetConfirmPassword" name="confirmPassword" type="password" placeholder="Confirm your new password" required autocomplete="new-password"
+                                       class="w-full px-sm py-[10px] pr-10 bg-surface-container-lowest border border-outline-variant rounded font-body-md text-body-md text-on-surface focus:outline-none focus:border-on-surface focus:ring-0 transition-colors duration-200" />
+                                <button type="button" aria-label="Toggle password visibility" onclick="togglePasswordVisibility('resetConfirmPassword', this)"
+                                        class="absolute right-sm top-1/2 -translate-y-1/2 text-secondary hover:text-on-surface transition-colors focus:outline-none">
+                                    <span class="material-symbols-outlined text-[20px]">visibility_off</span>
+                                </button>
+                            </div>
+                            <p id="resetPwMatchHelperText" class="font-label-sm text-label-sm text-error hidden flex items-center gap-xs mt-1">
+                                <span class="material-symbols-outlined text-[14px]">error</span> Passwords do not match
+                            </p>
+                        </div>
+
+                        <!-- Password Strength Checklist (the registration rules) - toggled by auth.js -->
+                        <div id="resetPwChecklist" class="pw-checklist hidden">
+                            <div id="resetPwCheck-length" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>At least 14 characters</span>
+                            </div>
+                            <div id="resetPwCheck-uppercase" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains an uppercase letter (A&ndash;Z)</span>
+                            </div>
+                            <div id="resetPwCheck-lowercase" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains a lowercase letter (a&ndash;z)</span>
+                            </div>
+                            <div id="resetPwCheck-number" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains at least 2 numbers (0&ndash;9)</span>
+                            </div>
+                            <div id="resetPwCheck-special" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Contains at least 2 special characters (!@#$%&hellip;)</span>
+                            </div>
+                            <div id="resetPwCheck-notCommon" class="pw-check-item">
+                                <span class="material-symbols-outlined pw-check-icon">radio_button_unchecked</span>
+                                <span>Not a commonly used password</span>
+                            </div>
                         </div>
 
                         <!-- Submit -->
                         <div class="mt-xs">
-                            <button id="activateSubmitBtn" type="submit"
+                            <button id="resetSubmitBtn" type="submit"
                                     class="w-full bg-primary text-on-primary
                                     font-label-sm text-label-sm uppercase tracking-wider
-                                    h-[44px] rounded-md flex justify-center items-center gap-xs
+                                    h-[48px] px-6 rounded-md flex justify-center items-center gap-2
                                     hover:bg-primary-container active:scale-[0.98]
                                     transition-all duration-200
                                     focus:outline-none focus:ring-2 focus:ring-primary
                                     focus:ring-offset-2 focus:ring-offset-surface-container-lowest
                                     shadow-sm">
                                 <span
-                                    class="material-symbols-outlined text-[18px]"
-                                    style="font-variation-settings: 'FILL' 1;">check_circle</span>
-                                Activate Account
+                                    class="material-symbols-outlined text-[20px]"
+                                    style="font-variation-settings: 'FILL' 1;">lock_reset</span>
+                                Reset Password
                             </button>
                         </div>
                     </form>
 
-                    <!-- Footer -->
+                    <!-- Footer: a real link, so the signed address is left behind -->
                     <div
                         class="mt-xl pt-lg border-t border-surface-variant text-center">
                         <p
                             class="font-body-md text-body-md text-secondary">
-                            Need help?
-                            <button type="button"
-                                    onclick="switchView('loginCard')"
-                                    class="text-on-surface font-semibold hover:underline focus:outline-none">
+                            Remembered your password?
+                            <a href="{{ route('login') }}"
+                               class="text-on-surface font-semibold hover:underline focus:outline-none">
                                 Back to Sign In
-                            </button>
+                            </a>
                         </p>
                     </div>
-                </div><!-- /#activateCard -->
+                </div><!-- /#resetCard -->
+                @endif
 
             </section><!-- /#rightPanel -->
         </main>

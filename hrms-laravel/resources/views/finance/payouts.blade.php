@@ -1,4 +1,7 @@
-{{-- Replaces: hrms-java/HRMS/web/finance/payouts.jsp --}}
+{{-- Replaces: hrms-java/HRMS/web/finance/payouts.jsp
+     Cash advances (new, 28 Dec 2026): an approved advance is transferred first; after its receipt only the difference is
+     settled. Below zero the staff member owes it: that line is always part of the settlement, and Finance either deducts it
+     from other claims or records the repayment. --}}
 @extends('layouts.app')
 
 @section('mainId', 'payoutMain')
@@ -6,7 +9,9 @@
 
 @php
     $money = fn ($v) => number_format((float) $v, 2);
-    $totalPendingAmount = $staffList->sum(fn ($s) => (float) $s->total_amount);
+    $rm = fn ($v) => ((float) $v < 0 ? '−RM ' : 'RM ').number_format(abs((float) $v), 2);
+    $totalPendingAmount = $staffList->sum(fn ($s) => max(0, (float) $s->total_amount));
+    $totalOwed = $staffList->sum(fn ($s) => max(0, -(float) $s->total_amount)); // new (28 Dec 2026)
     $totalPendingClaimsCount = $staffList->sum(fn ($s) => (int) $s->claim_count);
     $totalStaffCount = $staffList->count();
 @endphp
@@ -49,8 +54,8 @@
     <!-- KPI SUMMARY METRICS -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         @foreach ([
-            ['Total Pending Payout', 'bg-red-50 text-primary', 'account_balance_wallet', 'RM '.$money($totalPendingAmount), 'Approved claims waiting for bank disbursement'],
-            ['Pending Claims', 'bg-amber-50 text-amber-700', 'pending_actions', $totalPendingClaimsCount, 'In status AWAITING_PAYOUT'],
+            ['Total Pending Payout', 'bg-red-50 text-primary', 'account_balance_wallet', 'RM '.$money($totalPendingAmount), $totalOwed > 0 ? 'Not counted: '.$rm($totalOwed).' that staff have to return' : 'Approved claims waiting for bank disbursement'],
+            ['Pending Claims', 'bg-amber-50 text-amber-700', 'pending_actions', $totalPendingClaimsCount, 'Approved claims and cash advances'],
             ['Staff With Pending Payouts', 'bg-blue-50 text-blue-700', 'group', $totalStaffCount, 'Employees requiring disbursement'],
             ['Recent Disbursements', 'bg-emerald-50 text-emerald-700', 'receipt_long', $recentTransactions->count(), 'Settled payout transactions recorded'],
         ] as [$label, $tint, $icon, $value, $note])
@@ -132,7 +137,10 @@
                                     {{ (int) $s->claim_count }} {{ (int) $s->claim_count === 1 ? 'claim' : 'claims' }}
                                 </span>
                             </td>
-                            <td class="py-4 px-6 text-right font-black text-gray-900">RM {{ $money($s->total_amount) }}</td>
+                            <td class="py-4 px-6 text-right font-black whitespace-nowrap {{ (float) $s->total_amount < 0 ? 'text-red-600' : 'text-gray-900' }}">
+                                {{ $rm($s->total_amount) }}
+                                @if ((float) $s->total_amount < 0)<div class="text-[11px] font-semibold">owes the company</div>@endif
+                            </td>
                             <td class="py-4 px-6 text-right">
                                 <button type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-primary font-semibold text-xs transition-colors">
                                     <span>View Claims</span>
@@ -146,7 +154,7 @@
                                 <div class="flex flex-col items-center justify-center gap-2">
                                     <span class="material-symbols-outlined text-4xl text-gray-300">task_alt</span>
                                     <p class="font-semibold text-gray-700">All Approved Claims Have Been Paid Out!</p>
-                                    <p class="text-xs text-gray-400">There are currently no claims in AWAITING_PAYOUT status.</p>
+                                    <p class="text-xs text-gray-400">There are currently no claims or cash advances waiting for Finance.</p>
                                 </div>
                             </td>
                         </tr>
@@ -217,6 +225,7 @@
                         <span class="text-gray-500">•</span>
                         <span class="text-lg font-black text-white" id="barSelectedTotal">RM 0.00</span>
                     </div>
+                    <div class="hidden text-xs text-red-300 mt-0.5 max-w-md" id="barDebtNote"></div>
                 </div>
             </div>
             <div class="flex items-center gap-3 w-full sm:w-auto">
@@ -227,10 +236,16 @@
                     <span class="material-symbols-outlined text-lg">block</span>
                     <span>Block Payment</span>
                 </button>
+                <button type="button" id="btnOpenRepayModal" onclick="openPayoutModal()"
+                        class="hidden flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-md transition-all"
+                        title="The staff member has paid the money back to the company">
+                    <span class="material-symbols-outlined text-lg">savings</span>
+                    <span>Record Repayment</span>
+                </button>
                 <button type="button" id="btnOpenProcessModal" onclick="openPayoutModal()" disabled
                         class="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-primary hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm shadow-md transition-all">
                     <span class="material-symbols-outlined text-lg">check_circle</span>
-                    <span>Process Payout</span>
+                    <span id="btnProcessLabel">Process Payout</span>
                 </button>
             </div>
         </div>
@@ -267,7 +282,11 @@
                                     {{ (int) $pt->claim_count }} {{ (int) $pt->claim_count === 1 ? 'claim' : 'claims' }}
                                 </span>
                             </td>
-                            <td class="py-4 px-6 text-right font-black text-gray-900">RM {{ $money($pt->total_amount) }}</td>
+                            <td class="py-4 px-6 text-right font-black whitespace-nowrap {{ (float) $pt->total_amount < 0 ? 'text-emerald-700' : 'text-gray-900' }}">
+                                {{ $rm($pt->total_amount) }}
+                                @if ((float) $pt->total_amount < 0)<div class="text-[11px] font-semibold">repayment received</div>
+                                @elseif ((float) $pt->total_amount == 0)<div class="text-[11px] font-semibold text-gray-500">settled, no payment</div>@endif
+                            </td>
                             <td class="py-4 px-6 text-center">
                                 @if (! empty($pt->receipt_url))
                                     <a href="{{ url('/Upload/'.$pt->receipt_url) }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors">
@@ -319,7 +338,7 @@
                                 <div class="font-semibold text-gray-900">{{ $bc->employee_name }}</div>
                                 <div class="text-xs text-gray-500">{{ $bc->department_name }}</div>
                             </td>
-                            <td class="py-4 px-6 text-right font-black text-gray-900 whitespace-nowrap">RM {{ $money($bc->amount) }}</td>
+                            <td class="py-4 px-6 text-right font-black text-gray-900 whitespace-nowrap">RM {{ $money($bc->payoutAmount()) }}</td>
                             <td class="py-4 px-6 text-xs text-gray-700 max-w-sm whitespace-pre-line break-words">{{ $bc->block_reason }}</td>
                             <td class="py-4 px-6 text-xs text-gray-700">{{ $bc->blocked_by_name ?? '—' }}</td>
                             <td class="py-4 px-6 text-xs text-gray-500 whitespace-nowrap">{{ $bc->blocked_at?->format('Y-m-d H:i') ?? '—' }}</td>
@@ -403,7 +422,7 @@
                     <div class="w-10 h-10 rounded-2xl bg-red-50 text-primary flex items-center justify-center"><span class="material-symbols-outlined icon-filled text-2xl">credit_score</span></div>
                     <div>
                         <h3 class="text-base font-bold text-gray-900" id="modalHeading">Confirm Payout Disbursement</h3>
-                        <p class="text-xs text-gray-500">Upload bank slip to settle the selected claim(s)</p>
+                        <p class="text-xs text-gray-500" id="modalSubheading">Upload bank slip to settle the selected claim(s)</p>
                     </div>
                 </div>
                 <button type="button" onclick="closePayoutModal()" class="w-8 h-8 rounded-full hover:bg-gray-200 flex items-center justify-center text-gray-400 hover:text-gray-600 transition-colors">
@@ -413,6 +432,7 @@
 
             <form id="payoutForm" onsubmit="submitPayout(event)" class="flex-1 overflow-y-auto p-6 space-y-5">
                 @csrf
+                <input type="hidden" id="formAction" name="action" value="processPayout" />
                 <input type="hidden" id="formStaffId" name="staffId" value="" />
                 <input type="hidden" id="formClaimIds" name="claimIds" value="" />
                 <input type="hidden" id="formShownTotal" name="shownTotal" value="" />
@@ -427,7 +447,7 @@
                         <span class="font-semibold text-gray-700" id="modalClaimScope">0 Claims Selected</span>
                     </div>
                     <div class="flex items-center justify-between pt-1">
-                        <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Total Disbursement Amount</span>
+                        <span class="text-xs font-bold uppercase tracking-wider text-gray-500" id="modalTotalLabel">Total Disbursement Amount</span>
                         <span class="text-2xl font-black text-primary" id="modalTotalAmount">RM 0.00</span>
                     </div>
                 </div>
@@ -437,8 +457,8 @@
                     <div class="max-h-36 overflow-y-auto rounded-xl border border-gray-200 divide-y divide-gray-100 text-xs" id="modalClaimsList"></div>
                 </div>
 
-                <div>
-                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5">Bank Transfer Slip / Proof of Payment <span class="text-red-500">*</span></label>
+                <div id="slipField">
+                    <label class="block text-xs font-bold uppercase tracking-wider text-gray-700 mb-1.5"><span id="slipLabel">Bank Transfer Slip / Proof of Payment</span> <span class="text-red-500">*</span></label>
                     <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-dashed border-gray-300 hover:border-primary rounded-2xl transition-colors cursor-pointer bg-slate-50 relative"
                          id="dropZone" onclick="document.getElementById('receiptFileInput').click()">
                         <div class="space-y-2 text-center">
@@ -453,14 +473,14 @@
 
                 <div class="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-800 flex items-start gap-2">
                     <span class="material-symbols-outlined text-base shrink-0 mt-0.5 text-blue-600">lock</span>
-                    <span><strong>Atomic Transaction:</strong> Settles all selected claims simultaneously and links them to this bank slip. All records will be marked as COMPLETED.</span>
+                    <span id="modalNote"></span>
                 </div>
 
                 <div class="pt-2 flex items-center justify-end gap-3 border-t border-gray-100">
                     <button type="button" onclick="closePayoutModal()" class="px-5 py-2.5 rounded-xl border border-gray-200 text-xs font-semibold text-gray-600 hover:bg-gray-50 transition-colors">Cancel</button>
                     <button type="submit" id="btnConfirmSubmit" class="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary hover:bg-red-700 text-white text-xs font-bold shadow-md transition-all">
                         <span class="material-symbols-outlined text-sm">payments</span>
-                        <span>Confirm &amp; Complete Payout</span>
+                        <span id="btnConfirmLabel">Confirm &amp; Complete Payout</span>
                     </button>
                 </div>
             </form>
@@ -480,6 +500,24 @@
 
     let currentStaff = { id: null, name: '', dept: '', claims: [] };
     let selectedClaimIds = new Set();
+
+    // ── Amounts (new, 28 Dec 2026). Added up in sen, so no rounding error can turn 0.00 into -0.00 ──
+    const sen = (c) => Math.round((parseFloat(c.payAmount) || 0) * 100);
+    const rm = (s) => (s < 0 ? '−RM ' : 'RM ') + (Math.abs(s) / 100).toFixed(2);
+    const selectedClaims = () => currentStaff.claims.filter(c => selectedClaimIds.has(c.id));
+    const sumSen = (claims) => claims.reduce((total, c) => total + sen(c), 0);
+    /** A balance the staff member has to return: always part of the settlement, never blocked. */
+    const isDebt = (c) => sen(c) < 0;
+    const resetSelection = () => { selectedClaimIds = new Set(currentStaff.claims.filter(isDebt).map(c => c.id)); };
+
+    /** What a line stands for, under its amount. */
+    function amountNote(c) {
+        if (c.kind === 'TRANSFER') return 'advance to transfer';
+        if (c.kind === 'DIFFERENCE') return isDebt(c) ? 'owes the company' : 'difference to pay';
+        return '';
+    }
+    const amountHtml = (c) => '<span class="' + (isDebt(c) ? 'text-red-600' : 'text-gray-900') + '">' + rm(sen(c)) + '</span>'
+        + (amountNote(c) ? '<div class="text-[11px] font-semibold ' + (isDebt(c) ? 'text-red-600' : 'text-gray-500') + '">' + amountNote(c) + '</div>' : '');
 
     // ── Main Tabs (Pending vs History) ──────────────────────────────────
     function switchMainTab(tab) {
@@ -521,7 +559,7 @@
 
         document.getElementById('selectedStaffName').textContent = userName;
         document.getElementById('selectedStaffDept').textContent = userDept;
-        document.getElementById('selectedStaffSummary').textContent = totalClaims + ' Claims | RM ' + parseFloat(totalAmount).toFixed(2);
+        document.getElementById('selectedStaffSummary').textContent = totalClaims + ' Claims | ' + rm(Math.round(parseFloat(totalAmount) * 100));
 
         document.getElementById('view1StaffList').classList.add('hidden');
         document.getElementById('view2ClaimSelection').classList.remove('hidden');
@@ -550,6 +588,7 @@
                 return;
             }
             currentStaff.claims = data.claims || [];
+            resetSelection();
             renderClaimsTable(currentStaff.claims);
         })
         .catch(err => {
@@ -583,7 +622,7 @@
             } else if (c.claimType === 'ACCOMMODATION') {
                 typeBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-purple-50 text-purple-700">Accommodation</span>';
             } else if (c.claimType === 'ADVANCE') {
-                typeBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700">Cash Advance</span>';
+                typeBadge = '<span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-700">Cash Advance' + (c.purpose ? ' &middot; ' + esc(c.purpose) : '') + '</span>';
             }
 
             let desc = c.remarks || '—';
@@ -598,6 +637,13 @@
                 receiptCol = '<a href="' + esc(UPLOADS_BASE + encodeURI(c.receiptUrl)) + '" target="_blank" class="inline-flex items-center gap-1 text-xs text-blue-600 hover:underline"><span class="material-symbols-outlined text-sm">visibility</span> View</a>';
             }
 
+            let advanceLine = '';
+            if (c.kind === 'TRANSFER' && (c.proposedDate || c.purchaseDate)) {
+                advanceLine = '<div class="mt-0.5 font-semibold text-amber-700">Transfer before ' + esc(c.proposedDate || c.purchaseDate) + '</div>';
+            } else if (c.kind === 'DIFFERENCE') {
+                advanceLine = '<div class="mt-0.5 font-semibold text-gray-600">Used RM ' + parseFloat(c.actualAmount).toFixed(2) + ' of RM ' + parseFloat(c.amount).toFixed(2) + '</div>';
+            }
+
             const safeDesc = esc(desc);
             let detailsLabel = 'View Details';
             if (c.claimType === 'PURCHASE') {
@@ -606,7 +652,7 @@
             }
             const descCell =
                 '<td class="py-3 px-4 text-xs text-gray-800 max-w-xs">' +
-                    '<div class="truncate" title="' + safeDesc + '">' + safeDesc + '</div>' +
+                    '<div class="truncate" title="' + safeDesc + '">' + safeDesc + '</div>' + advanceLine +
                     '<button type="button" onclick="openClaimDetailsModal(' + Number(c.id) + ')" class="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline">' +
                         '<span class="material-symbols-outlined text-sm">list_alt</span> ' + detailsLabel +
                     '</button>' +
@@ -615,14 +661,15 @@
             tr.innerHTML =
                 '<td class="py-3 px-4 text-center">' +
                     '<input type="checkbox" value="' + Number(c.id) + '" onchange="toggleClaim(' + Number(c.id) + ', this.checked)" ' +
-                    (isChecked ? 'checked' : '') + ' class="claim-checkbox rounded border-gray-300 text-primary focus:ring-primary w-4 h-4 cursor-pointer" />' +
+                    (isChecked ? 'checked ' : '') + (isDebt(c) ? 'disabled title="A balance to return is always settled together with the other claims" ' : '') +
+                    'class="claim-checkbox rounded border-gray-300 text-primary focus:ring-primary w-4 h-4 cursor-pointer disabled:cursor-not-allowed disabled:opacity-60" />' +
                 '</td>' +
                 '<td class="py-3 px-4 font-mono font-bold text-xs text-gray-700">#' + Number(c.id) + '</td>' +
                 '<td class="py-3 px-4 text-xs text-gray-600">' + esc(c.purchaseDate || c.proposedDate || '—') + '</td>' +
                 '<td class="py-3 px-4">' + typeBadge + '</td>' +
                 descCell +
                 '<td class="py-3 px-4 text-center">' + receiptCol + '</td>' +
-                '<td class="py-3 px-6 text-right font-black text-gray-900">RM ' + parseFloat(c.amount).toFixed(2) + '</td>';
+                '<td class="py-3 px-6 text-right font-black whitespace-nowrap">' + amountHtml(c) + '</td>';
 
             tbody.appendChild(tr);
         });
@@ -661,6 +708,9 @@
                 tolls:         c.tolls || [],
                 items:         c.items || [],
                 approvedAt:    c.approvedAt,
+                purpose:       c.purpose,
+                actualAmount:  c.actualAmount,
+                awaitingTransfer: c.kind === 'TRANSFER',
                 escalation:    c.escalationLevel,
                 amendedAt:     c.amendedAt,
                 amendedReason: c.amendmentReason,
@@ -670,7 +720,7 @@
             }),
             onOpen: function (modalBody) {
                 const mapBox = modalBody.querySelector('.modal-route-map');
-                if (mapBox) setTimeout(() => GlosevModal.renderRoute(c.origin, c.destination, mapBox), 150);
+                if (mapBox) setTimeout(() => GlosevModal.renderRoute(c.origin, c.destination, mapBox, c.tripBreakdown), 150);
             }
         });
     }
@@ -678,55 +728,78 @@
     // ── Claim Selection Handlers ────────────────────────────────────────
     function toggleClaim(claimId, checked) {
         if (checked) { selectedClaimIds.add(claimId); } else { selectedClaimIds.delete(claimId); }
-        document.getElementById('selectAllCheckbox').checked = currentStaff.claims.length > 0 && selectedClaimIds.size === currentStaff.claims.length;
         updateActionBar();
     }
 
     function toggleSelectAllClaims(masterCheckbox) {
-        const checked = masterCheckbox.checked;
-        selectedClaimIds.clear();
-        if (checked) { currentStaff.claims.forEach(c => selectedClaimIds.add(c.id)); }
-        document.querySelectorAll('.claim-checkbox').forEach(cb => { cb.checked = checked; });
-        updateActionBar();
+        resetSelection();
+        if (masterCheckbox.checked) { currentStaff.claims.forEach(c => selectedClaimIds.add(c.id)); }
+        showSelection();
     }
 
     function clearClaimSelection() {
-        selectedClaimIds.clear();
-        document.getElementById('selectAllCheckbox').checked = false;
-        document.querySelectorAll('.claim-checkbox').forEach(cb => { cb.checked = false; });
+        resetSelection();
+        showSelection();
+    }
+
+    function showSelection() {
+        document.querySelectorAll('.claim-checkbox').forEach(cb => { cb.checked = selectedClaimIds.has(Number(cb.value)); });
         updateActionBar();
     }
 
     function updateActionBar() {
-        const count = selectedClaimIds.size;
-        let sum = 0.00;
-        currentStaff.claims.forEach(c => { if (selectedClaimIds.has(c.id)) { sum += parseFloat(c.amount) || 0; } });
+        const selected = selectedClaims();
+        const count = selected.length;
+        const total = sumSen(selected);
+        const owed = -sumSen(selected.filter(isDebt));
 
+        document.getElementById('selectAllCheckbox').checked = count > 0 && count === currentStaff.claims.length;
         document.getElementById('barSelectedCount').textContent = count + (count === 1 ? ' Claim Selected' : ' Claims Selected');
-        document.getElementById('barSelectedTotal').textContent = 'RM ' + sum.toFixed(2);
-        document.getElementById('btnOpenProcessModal').disabled = (count === 0);
-        document.getElementById('btnOpenBlockModal').disabled = (count === 0);
+        document.getElementById('barSelectedTotal').textContent = rm(total);
+
+        // Below zero there is nothing to pay out: it waits for the next approved claims, or the money was paid back
+        const note = document.getElementById('barDebtNote');
+        note.classList.toggle('hidden', owed <= 0);
+        note.textContent = total < 0
+            ? 'The staff member owes the company ' + rm(-total) + '. It is deducted from their next approved claims, or record their repayment.'
+            : 'After deducting the ' + rm(owed) + ' the staff member owes the company.';
+        document.getElementById('btnOpenRepayModal').classList.toggle('hidden', total >= 0);
+        document.getElementById('btnOpenProcessModal').disabled = (count === 0 || total < 0);
+        document.getElementById('btnProcessLabel').textContent = count > 0 && total === 0 ? 'Settle (No Payment)' : 'Process Payout';
+        document.getElementById('btnOpenBlockModal').disabled = !selected.some(c => !isDebt(c));
     }
 
     // ── View 3: Modal & Receipt Upload ──────────────────────────────────
     function openPayoutModal() {
         if (selectedClaimIds.size === 0) return;
 
-        let sum = 0.00;
-        const items = [];
-        currentStaff.claims.forEach(c => {
-            if (selectedClaimIds.has(c.id)) { sum += parseFloat(c.amount) || 0; items.push(c); }
-        });
+        const items = selectedClaims();
+        const total = sumSen(items);
+        const count = items.length;
+        const repayment = total < 0;
+        const text = (id, value) => { document.getElementById(id).textContent = value; };
 
-        const count = selectedClaimIds.size;
-        document.getElementById('modalHeading').textContent = count === 1 ? 'Process Individual Claim Payout' : 'Process Bulk Claim Payout';
+        text('modalHeading', repayment ? 'Record Repayment' : total === 0 ? 'Settle Without Payment'
+            : count === 1 ? 'Process Individual Claim Payout' : 'Process Bulk Claim Payout');
+        text('modalSubheading', repayment ? 'Upload the proof that the staff member returned the money' : total === 0
+            ? 'The approved claims cover the balance exactly' : 'Upload bank slip to settle the selected claim(s)');
+        text('modalTotalLabel', repayment ? 'Amount Returned to the Company' : 'Total Disbursement Amount');
+        text('slipLabel', repayment ? 'Proof of Repayment' : 'Bank Transfer Slip / Proof of Payment');
+        text('btnConfirmLabel', repayment ? 'Record Repayment' : total === 0 ? 'Settle Claims' : 'Confirm & Complete Payout');
+        document.getElementById('slipField').classList.toggle('hidden', total === 0);
+        document.getElementById('receiptFileInput').required = total !== 0;
+        document.getElementById('formAction').value = repayment ? 'recordRepayment' : 'processPayout';
+        const transfers = items.filter(c => c.kind === 'TRANSFER').length;
+        text('modalNote', 'All selected claims are settled together' + (total === 0 ? '' : ' and linked to this file') + '. '
+            + (transfers < count ? 'They will be marked as COMPLETED. ' : '')
+            + (transfers > 0 ? 'A cash advance that is transferred now stays open until its receipt has been approved.' : ''));
         document.getElementById('modalStaffName').textContent = currentStaff.name + ' (' + currentStaff.dept + ')';
         document.getElementById('modalClaimScope').textContent = count + (count === 1 ? ' claim selected' : ' claims selected in bulk');
-        document.getElementById('modalTotalAmount').textContent = 'RM ' + sum.toFixed(2);
+        document.getElementById('modalTotalAmount').textContent = rm(Math.abs(total));
 
         document.getElementById('formStaffId').value = currentStaff.id;
         document.getElementById('formClaimIds').value = Array.from(selectedClaimIds).join(',');
-        document.getElementById('formShownTotal').value = sum.toFixed(2);
+        document.getElementById('formShownTotal').value = (total / 100).toFixed(2);
 
         const modalList = document.getElementById('modalClaimsList');
         modalList.innerHTML = '';
@@ -739,7 +812,7 @@
                     '<span class="text-gray-500 font-medium ml-1">' + esc(c.claimTypeLabel || c.claimType) + '</span>' +
                     '<div class="text-[11px] text-gray-400">' + esc(c.purchaseDate || c.proposedDate || 'No date') + '</div>' +
                 '</div>' +
-                '<div class="font-bold text-gray-900">RM ' + parseFloat(c.amount).toFixed(2) + '</div>';
+                '<div class="font-bold text-right">' + amountHtml(c) + '</div>';
             modalList.appendChild(div);
         });
 
@@ -784,14 +857,15 @@
         event.preventDefault();
 
         const fileInput = document.getElementById('receiptFileInput');
-        if (!fileInput.files || fileInput.files.length === 0) {
+        if (fileInput.required && (!fileInput.files || fileInput.files.length === 0)) {
             showToast('Please upload a bank transfer slip or proof of payment.', 'error');
             return;
         }
 
         const btnSubmit = document.getElementById('btnConfirmSubmit');
+        const btnHtml = btnSubmit.innerHTML;
         btnSubmit.disabled = true;
-        btnSubmit.innerHTML = '<span class="material-symbols-outlined text-sm animate-spin">refresh</span> Processing Payout...';
+        btnSubmit.innerHTML = '<span class="material-symbols-outlined text-sm animate-spin">refresh</span> Processing...';
 
         const formData = new FormData(document.getElementById('payoutForm'));
 
@@ -803,7 +877,7 @@
         .then(res => res.json())
         .then(data => {
             btnSubmit.disabled = false;
-            btnSubmit.innerHTML = '<span class="material-symbols-outlined text-sm">payments</span> Confirm &amp; Complete Payout';
+            btnSubmit.innerHTML = btnHtml;
 
             if (data.success) {
                 closePayoutModal();
@@ -823,36 +897,34 @@
         .catch(err => {
             console.error(err);
             btnSubmit.disabled = false;
-            btnSubmit.innerHTML = '<span class="material-symbols-outlined text-sm">payments</span> Confirm &amp; Complete Payout';
+            btnSubmit.innerHTML = btnHtml;
             showToast('Network or server error while executing payout.', 'error');
         });
     }
 
     // ── Block Payment (new, 22 Dec 2026): the remark is required ─────────
     function openBlockModal() {
-        if (selectedClaimIds.size === 0) return;
-        let sum = 0.00;
+        const items = selectedClaims().filter(c => !isDebt(c)); // a balance to return is not a payment to block
+        if (items.length === 0) return;
         const list = document.getElementById('blockClaimsList');
         list.innerHTML = '';
-        currentStaff.claims.forEach(c => {
-            if (!selectedClaimIds.has(c.id)) return;
-            sum += parseFloat(c.amount) || 0;
+        items.forEach(c => {
             const div = document.createElement('div');
             div.className = 'p-2.5 flex items-center justify-between bg-white';
             div.innerHTML =
                 '<div><span class="font-bold text-gray-800">#' + Number(c.id) + '</span> ' +
                 '<span class="text-gray-500 font-medium ml-1">' + esc(c.claimTypeLabel || c.claimType) + '</span>' +
                 '<div class="text-[11px] text-gray-400">' + esc(c.purchaseDate || c.proposedDate || 'No date') + '</div></div>' +
-                '<div class="font-bold text-gray-900">RM ' + parseFloat(c.amount).toFixed(2) + '</div>';
+                '<div class="font-bold text-right">' + amountHtml(c) + '</div>';
             list.appendChild(div);
         });
-        const count = selectedClaimIds.size;
+        const count = items.length;
         document.getElementById('blockModalHeading').textContent = count === 1 ? 'Block Payment of 1 Claim' : 'Block Payment of ' + count + ' Claims';
         document.getElementById('blockStaffName').textContent = currentStaff.name + ' (' + currentStaff.dept + ')';
         document.getElementById('blockScope').textContent = count + (count === 1 ? ' claim' : ' claims');
-        document.getElementById('blockTotalAmount').textContent = 'RM ' + sum.toFixed(2);
+        document.getElementById('blockTotalAmount').textContent = rm(sumSen(items));
         document.getElementById('blockStaffId').value = currentStaff.id;
-        document.getElementById('blockClaimIds').value = Array.from(selectedClaimIds).join(',');
+        document.getElementById('blockClaimIds').value = items.map(c => c.id).join(',');
         const reason = document.getElementById('blockReason');
         reason.value = '';
         onBlockReasonInput();
@@ -905,8 +977,8 @@
                 closeBlockModal();
                 showToast(data.message || 'Payment blocked.', 'success');
                 // as after a payout: the blocked claims leave the list; when none are left the page reloads
-                currentStaff.claims = currentStaff.claims.filter(c => !selectedClaimIds.has(c.id));
-                selectedClaimIds.clear();
+                currentStaff.claims = currentStaff.claims.filter(c => !selectedClaimIds.has(c.id) || isDebt(c));
+                resetSelection();
                 renderClaimsTable(currentStaff.claims);
                 if (currentStaff.claims.length === 0) {
                     setTimeout(() => { window.location.href = PAYOUT_URLS.index; }, 1500);

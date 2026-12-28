@@ -88,12 +88,15 @@
                             <span class="material-symbols-outlined nav-icon">group</span>
                             Team
                         </a>
+                        {{-- Admins only since 2026-12-28 (on request): not for the CEO and HODs --}}
+                        @if (app(\App\Services\PerformanceService::class)->mayView($admin, $user))
                         <a href="{{ route('admin.performance') }}"
                            class="{{ $baseClass }} {{ $ends('/admin/performance') ? $activeClass : $inactiveClass }}"
                            id="nav-performance">
                             <span class="material-symbols-outlined nav-icon">monitoring</span>
                             Performance Summary
                         </a>
+                        @endif
                         @if ($role === 'Super Admin' || $admin)
                             <a href="{{ url('/superadmin/history') }}"
                                class="{{ $baseClass }} {{ str_contains($uri, 'superadmin/history') || str_contains($uri, 'superadmin_history') ? $activeClass : $inactiveClass }}"

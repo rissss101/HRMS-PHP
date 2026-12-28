@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Tests\LocalDatabaseTestCase;
 
-/** 2026-12-21: a registration needs the Superadmin's approval before the code is sent; one CEO; no HOD means the CEO. */
+/** 2026-12-21: a registration needs the Superadmin's approval before the activation link is sent; one CEO; no HOD means the CEO. */
 class RegistrationApprovalTest extends LocalDatabaseTestCase
 {
     private function register(array $change = []): User
@@ -29,11 +29,6 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
             ->post(route('admin.users.approve'), ['userId' => (string) $user->id, 'returnUrl' => route('admin.users.index')]);
     }
 
-    private function activate(User $user)
-    {
-        return $this->post('/auth/activate', ['email' => $user->email, 'code' => $user->fresh()->activation_code]);
-    }
-
     /** An empty department, so the result does not depend on the local rows. */
     private function department(): int
     {
@@ -47,8 +42,9 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         return $this->staff(['role_id' => 6, 'department_id' => 6, 'manager_id' => null]);
     }
 
-    public function test_the_code_is_mailed_only_after_approval(): void
+    public function test_the_link_is_mailed_only_after_approval(): void
     {
+        $this->withoutSavedAdminEmails(); // the admins' own notice is covered by AdminNotificationsTest
         config(['mail.default' => 'array']);
         Mail::swap(new \Illuminate\Mail\MailManager($this->app));
         $sent = fn () => Mail::mailer('array')->getSymfonyTransport()->messages();
@@ -60,29 +56,35 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         $this->assertCount(1, $sent());
         $mail = $sent()->first()->getOriginalMessage();
         $this->assertSame($user->email, $mail->getTo()[0]->getAddress());
-        $this->assertStringContainsString($user->fresh()->activation_code, $mail->getTextBody());
-        $this->assertStringContainsString('view=activate', $mail->getTextBody());
+        $this->assertStringContainsString($user->email, $mail->getHtmlBody()); // says which account it is for
+        $this->assertStringNotContainsString($user->fresh()->activation_code, $mail->getHtmlBody());
+        $this->assertSame(1, preg_match('/href="([^"]*\/auth\/activate\/[^"]*)"/', $mail->getHtmlBody(), $match));
+        $link = html_entity_decode($match[1]);
+        $this->assertStringStartsWith(rtrim(config('app.url'), '/').'/auth/activate/'.$user->id.'?', $link);
 
-        // The link opens the activation form for this address.
-        $this->get(route('login', ['view' => 'activate', 'email' => $user->email]))
-            ->assertSee('data-initial-card="activateCard"', false)->assertSee('value="'.$user->email.'"', false);
+        // The link opens the QR code for this account, and the first code of the app activates it.
+        $key = $this->scan($this->get($link)->assertSee('data-initial-card="authenticatorCard"', false)->assertSee($user->email));
+        $this->post($link, ['code' => $this->appCode($key)])->assertRedirect(route('login'))
+            ->assertSessionHas('message', 'Account activated successfully. You may now log in.');
+        $this->assertCount(2, $sent()); // "Registration Successful"
 
-        $this->activate($user)->assertSessionHas('message', 'Account activated successfully. You may now log in.');
         $this->app['auth']->forgetGuards();
-        $this->post('/auth/login', ['email' => $user->email, 'password' => self::PASSWORD])->assertRedirect(route('onboarding.show'));
+        $this->post('/auth/login', ['email' => $user->email, 'password' => self::PASSWORD])->assertRedirect(route('auth.authenticator'));
+        $this->assertGuest('web');
+        $this->post(route('auth.authenticator.confirm'), ['code' => $this->appCode($key, 1)])->assertRedirect(route('onboarding.show'));
+        $this->assertAuthenticatedAs($user, 'web');
     }
 
     public function test_an_unapproved_registration_cannot_get_in(): void
     {
         $user = $this->register();
 
-        foreach ([User::AWAITING_APPROVAL, 'pending', '', '000000'] as $code) {
-            $this->post('/auth/activate', ['email' => $user->email, 'code' => $code])->assertSessionHas('error', 'Invalid activation code.');
-        }
+        $this->post('/auth/activate/'.$user->id, ['code' => '000000'])->assertSessionHas('error', UserRegistrationService::INVALID_LINK);
+        $this->get('/auth/activate/'.$user->id)->assertSessionHas('error', UserRegistrationService::INVALID_LINK);
         $this->post('/auth/login', ['email' => $user->email, 'password' => self::PASSWORD])
             ->assertSessionHas('error', 'Invalid credentials or disabled account');
 
-        // The enable buttons do not skip the approval or the code.
+        // The enable buttons do not skip the approval or the activation.
         $super = $this->admin('Superadmin');
         $this->actingAs($super, 'admin')->post(route('admin.users.toggle'), ['userId' => (string) $user->id, 'status' => 'ACTIVE'])
             ->assertRedirectContains('error=This%20registration%20is%20not%20activated%20yet');
@@ -124,22 +126,26 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
             ->assertDontSee(route('admin.users.approve'))->assertDontSee('Coming soon');
         $html = $this->get(route('admin.activations'))->assertOk()->assertSee('Zzz Waiting')->assertSee(route('admin.users.approve'))->getContent();
         $this->assertMatchesRegularExpression('/id="nav-activations"\s+aria-current="page"/', $html); // its own menu item is highlighted
-        $this->assertLessThan(strpos($html, 'id="section-code-sent"'), strpos($html, 'Zzz Waiting')); // under "Waiting for your approval"
+        $this->assertLessThan(strpos($html, 'id="section-link-sent"'), strpos($html, 'Zzz Waiting')); // under "Waiting for your approval"
         $this->get(route('admin.dashboard'))->assertOk()->assertSee('Zzz Waiting')->assertSee(route('admin.users.approve'));
 
         $this->approve($user);
-        $html = $this->get(route('admin.activations'))->assertSee('Resend Code')->getContent();
-        $this->assertGreaterThan(strpos($html, 'id="section-code-sent"'), strpos($html, 'Zzz Waiting')); // moved to "Approved, not activated yet"
-        $this->get(route('admin.users.index'))->assertSee('Code sent');
+        $html = $this->get(route('admin.activations'))->assertSee('Resend Link')->getContent();
+        $this->assertGreaterThan(strpos($html, 'id="section-link-sent"'), strpos($html, 'Zzz Waiting')); // moved to "Approved, not activated yet"
+        $this->get(route('admin.users.index'))->assertSee('Link sent')->assertSee(route('admin.activations').'#section-link-sent');
+        $this->get(route('admin.dashboard'))->assertSee('Link sent')->assertSee('Resend Link');
     }
 
-    public function test_resending_replaces_the_code_and_active_accounts_are_refused(): void
+    public function test_resending_replaces_the_link_and_active_accounts_are_refused(): void
     {
         $user = $this->register();
         $this->approve($user);
-        DB::table('users')->where('id', $user->id)->update(['activation_code' => '999999']); // never generated
+        $old = $this->activationLink($user);
+        $this->get($old)->assertOk();
         $this->approve($user)->assertRedirectContains('success=');
-        $this->assertNotSame('999999', $user->fresh()->activation_code);
+        $this->assertNotSame($old, $this->activationLink($user));
+        $this->get($old)->assertSessionHas('error', UserRegistrationService::INVALID_LINK);
+        $this->activateWithApp($user)->assertSessionHas('message');
 
         $this->approve($this->staff())->assertRedirectContains('error=This%20account%20has%20no%20registration');
         $this->approve($this->staff(['account_status' => 'DISABLED']))->assertRedirectContains('error=This%20account%20has%20no%20registration');
@@ -148,18 +154,26 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
     public function test_a_failed_mail_leaves_the_registration_waiting(): void
     {
         $user = $this->register();
-        Mail::shouldReceive('raw')->andThrow(new \RuntimeException('smtp down'));
+        Mail::shouldReceive('to')->once()->andThrow(new \RuntimeException('smtp down'));
 
         $this->approve($user)->assertRedirectContains('error=Failed%20to%20send%20activation%20email');
         $this->assertSame(User::AWAITING_APPROVAL, $user->fresh()->activation_code);
     }
 
-    public function test_a_disabled_user_cannot_return_with_an_old_code(): void
+    public function test_a_disabled_user_cannot_return_with_an_unused_link(): void
     {
-        $user = $this->staff(['activation_code' => '123456']);
+        $user = $this->register();
+        $this->approve($user);
+        $link = $this->activationLink($user);
         $this->actingAs($this->admin('Superadmin'), 'admin')->post(route('admin.users.toggle'), ['userId' => (string) $user->id, 'status' => 'INACTIVE']);
 
-        $this->post('/auth/activate', ['email' => $user->email, 'code' => '123456'])->assertSessionHas('error', 'Invalid activation code.');
+        $this->get($link)->assertSessionHas('error', UserRegistrationService::INVALID_LINK);
+        $this->assertSame('DISABLED', $user->fresh()->account_status);
+
+        // Switched on by the Superadmin later, the account still needs an authenticator app.
+        $this->post(route('admin.users.toggle'), ['userId' => (string) $user->id, 'status' => 'ACTIVE'])->assertRedirectContains('success=');
+        $this->post('/auth/login', ['email' => $user->email, 'password' => self::PASSWORD])->assertRedirect(route('auth.authenticator'));
+        $this->scan($this->get(route('auth.authenticator')));
     }
 
     public function test_a_second_hod_of_a_department_is_stopped_at_approval_and_activation(): void
@@ -169,9 +183,9 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         [$first, $second, $third] = [$this->register($hod), $this->register($hod), $this->register($hod)];
         $this->approve($first);
         $this->approve($second);
-        $this->activate($first)->assertSessionHas('message');
+        $this->activateWithApp($first)->assertSessionHas('message');
 
-        $this->activate($second)->assertSessionHas('error', UserRegistrationService::HOD_EXISTS);
+        $this->activateWithApp($second)->assertSessionHas('error', UserRegistrationService::HOD_EXISTS);
         $this->approve($third)->assertRedirectContains('error=This%20department%20already');
         $this->assertSame('DISABLED', $second->fresh()->account_status);
     }
@@ -182,18 +196,18 @@ class RegistrationApprovalTest extends LocalDatabaseTestCase
         $department = (string) $this->department();
         $early = $this->register(['departmentId' => $department]);
         $this->approve($early);
-        $this->activate($early);
+        $this->activateWithApp($early);
         $late = $this->register(['departmentId' => $department]);
         $this->assertSame($ceo->id, (int) $early->fresh()->manager_id);
 
         $hod = $this->register(['roleId' => '2', 'departmentId' => $department]);
         $this->approve($hod);
-        $this->activate($hod);
+        $this->activateWithApp($hod);
         $this->assertSame($ceo->id, (int) $hod->fresh()->manager_id);
         $this->assertSame($hod->id, (int) $early->fresh()->manager_id);
 
         $this->approve($late); // registered before the HOD existed
-        $this->activate($late);
+        $this->activateWithApp($late);
         $this->assertSame($hod->id, (int) $late->fresh()->manager_id);
 
         // The HOD leaves: their staff report to the CEO again, and come back when the HOD returns.

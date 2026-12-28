@@ -1,4 +1,4 @@
-{{-- Replaces: hrms-java/HRMS/web/admin/login.jsp --}}
+{{-- Replaces: hrms-java/HRMS/web/admin/login.jsp. Also the second step (new on request, 2026-12-26): the authenticator code. --}}
 @php
     $toastMsg = $errorMsg ?? $messageMsg;
     $toastType = $errorMsg !== null ? 'error' : 'success';
@@ -67,12 +67,29 @@
                     <p class="text-red-200 text-xs mt-0.5">Application Admin Portal</p>
                 </div>
             </div>
+            @if ($authenticator !== null)
+            <h1 class="text-2xl font-extrabold text-white tracking-tight">{{ $authenticator['setUp'] ? 'Set Up Your Authenticator' : 'Enter Your Code' }}</h1>
+            <p class="text-red-200 text-sm mt-1.5 leading-snug">
+                {{ $authenticator['setUp']
+                    ? 'Connect an authenticator app to your account. You will need its code each time you sign in.'
+                    : 'Open your authenticator app and enter the 6-digit code for Glosev HRMS Admin.' }}
+            </p>
+            @else
             <h1 class="text-2xl font-extrabold text-white tracking-tight">Admin Sign In</h1>
             <p class="text-red-200 text-sm mt-1.5 leading-snug">Restricted to authorised system administrators only.</p>
+            @endif
         </div>
 
         <!-- Form body -->
         <div class="px-8 py-7">
+            @if ($authenticator !== null)
+            @include('auth._authenticator', [
+                'inputClass' => 'w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-gray-900 placeholder-gray-400
+                                 outline-none focus:border-primary focus:ring-2 focus:ring-primary/10 transition-all',
+                'buttonClass' => 'btn-primary w-full flex items-center justify-center gap-2 px-4 py-3.5 bg-primary hover:bg-red-700
+                                  text-white text-sm font-bold rounded-xl transition-all cursor-pointer',
+            ])
+            @else
             <form id="adminLoginForm"
                   method="POST"
                   action="{{ route('admin.login.submit') }}"
@@ -126,6 +143,7 @@
                     Sign In to Admin Portal
                 </button>
             </form>
+            @endif
 
             <!-- Security notice -->
             <div class="mt-5 flex items-start gap-2.5 px-3 py-3 bg-gray-50 border border-gray-100 rounded-xl">
@@ -137,10 +155,17 @@
 
             <!-- Back link -->
             <div class="mt-5 text-center">
+                @if ($authenticator !== null)
+                <a href="{{ route('admin.login') }}"
+                   class="text-xs text-gray-400 hover:text-primary no-underline transition-colors">
+                    ← Back to Admin Sign In
+                </a>
+                @else
                 <a href="{{ route('login') }}"
                    class="text-xs text-gray-400 hover:text-primary no-underline transition-colors">
                     ← Back to Staff Login
                 </a>
+                @endif
             </div>
         </div>
 
@@ -159,8 +184,8 @@
         }
 
         // Prevent double-submit
-        document.getElementById('adminLoginForm').addEventListener('submit', function () {
-            const btn = document.getElementById('adminLoginBtn');
+        document.querySelector('#adminLoginForm, #authenticatorForm').addEventListener('submit', function () {
+            const btn = this.querySelector('button[type="submit"]');
             btn.disabled = true;
             btn.innerHTML = `
                 <svg class="animate-spin w-4 h-4" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">

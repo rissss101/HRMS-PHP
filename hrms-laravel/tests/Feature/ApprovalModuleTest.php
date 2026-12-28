@@ -330,9 +330,13 @@ class ApprovalModuleTest extends LocalDatabaseTestCase
         $user = $this->member($boss, ['full_name' => 'Advance Taker']);
         $this->claim($user->id, ['claim_type' => 'ADVANCE', 'status' => 'APPROVED', 'amount' => '500', 'proposed_date' => today()->addDays(2)->format('Y-m-d')]);
         $this->claim($user->id, ['claim_type' => 'ADVANCE', 'status' => 'APPROVED', 'amount' => '70', 'proposed_date' => today()->addDays(5)->format('Y-m-d')]);
+        $this->claim($user->id, ['claim_type' => 'ADVANCE', 'status' => 'APPROVED', 'amount' => '80', 'proposed_date' => today()->addDays(1)->format('Y-m-d')]);
+        foreach (DB::table('claims')->where('user_id', $user->id)->get() as $claim) { // the RM 80 was transferred already
+            DB::table('cash_advance_settlements')->insert(['claim_id' => $claim->id, 'purpose' => 'PURCHASE', 'paid_at' => $claim->amount === '80.00' ? now() : null]);
+        }
 
         $this->actingAs($boss)->get('/approvals')->assertOk()
-            ->assertSee('Pending Transfer (1)')->assertSee('RM 500.00')->assertDontSee('RM 70.00');
+            ->assertSee('Pending Transfer (1)')->assertSee('RM 500.00')->assertDontSee('RM 70.00')->assertDontSee('RM 80.00');
     }
 
     public function test_page_markup_has_csrf_forms_and_no_leftover_blade(): void

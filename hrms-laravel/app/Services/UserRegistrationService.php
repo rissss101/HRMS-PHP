@@ -2,15 +2,25 @@
 
 namespace App\Services;
 
+use App\Mail\HtmlNotification;
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Throwable;
 
 // Replaces: the registration, activation and hierarchy methods of hrms-java/.../dao/UserDAO.java
 class UserRegistrationService
 {
     public const HOD_EXISTS = 'This department already has an active Head of Department and the current account must be deactivated first.';
+
+    public const INVALID_LINK = 'This activation link has expired or was already used. If you cannot sign in, ask the Super Admin to send a new link.';
+
+    private const LINK_DAYS = 7;
+
+    public function __construct(private AuthenticatorService $authenticators, private EmailService $email) {}
 
     public function isHodRole(int $roleId): bool
     {
@@ -84,20 +94,26 @@ class UserRegistrationService
         return $this->activeHodUserId($departmentId) ?? $this->activeCeoUserId();
     }
 
-    /** Creates a DISABLED account that waits for the Superadmin's approval. No code exists until then. */
+    /** Creates a DISABLED account that waits for the Superadmin's approval. No activation link exists until then. */
     public function register(array $data): User
     {
-        return User::create($data + [
-            'manager_id' => $this->managerIdForNewUser($data['role_id'], $data['department_id']),
-            'account_status' => 'DISABLED',
-            'activation_code' => User::AWAITING_APPROVAL,
-            'hire_date' => now()->toDateString(),
-        ]);
+        return DB::transaction(function () use ($data) {
+            $user = User::create($data + [
+                'manager_id' => $this->managerIdForNewUser($data['role_id'], $data['department_id']),
+                'account_status' => 'DISABLED',
+                'activation_code' => User::AWAITING_APPROVAL,
+                'hire_date' => now()->toDateString(),
+            ]);
+            $this->authenticators->requireFor($user);
+
+            return $user;
+        });
     }
 
     /**
      * New on request (2026-12-21), not in Java: the Superadmin approves a registration, and only then is the activation
-     * code created and e-mailed. For a registration that is already approved it sends a new code.
+     * e-mail sent. For a registration that is already approved it sends a new link, and the old one stops working.
+     * Changed on request (2026-12-26): the e-mail has a link to the authenticator QR code instead of a 6-digit code.
      * Returns null on success, otherwise the reason. When the e-mail fails, nothing is changed.
      */
     public function approve(int $userId): ?string
@@ -114,14 +130,8 @@ class UserRegistrationService
                     return self::HOD_EXISTS;
                 }
 
-                $code = sprintf('%06d', random_int(0, 999998));
-                $user->forceFill(['activation_code' => $code])->save();
-
-                Mail::raw(
-                    "Your Glosev HRMS registration has been approved.\n\nYour activation code is: $code\n\n"
-                        .'Enter it here to activate your account: '.route('login', ['view' => 'activate', 'email' => $user->email]),
-                    fn ($mail) => $mail->to($user->email)->subject('Activate your Glosev HRMS Account')
-                );
+                $user->forceFill(['activation_code' => Str::random(10)])->save(); // only marks the current link, never shown
+                Mail::to($user->email)->send(new HtmlNotification('Activate your Glosev HRMS Account', $this->activationMail($user)));
 
                 return null;
             });
@@ -130,6 +140,49 @@ class UserRegistrationService
 
             return 'Failed to send activation email.';
         }
+    }
+
+    private function activationMail(User $user): string
+    {
+        // Signed with APP_KEY and built from APP_URL, like the password reset link (PasswordResetService).
+        $link = URL::temporarySignedRoute('auth.activate', now()->addDays(self::LINK_DAYS),
+            ['user' => $user->id, 'fp' => $this->fingerprint($user)], false);
+
+        return $this->email->html(
+            'ACCOUNT ACTIVATION',
+            'Your Registration Is Approved',
+            e($user->full_name ?: $user->email),
+            'One step is left: connect an authenticator app to your account. You will need its 6-digit code each time you sign in.'
+                .'<br><br>1. Install Google Authenticator or Microsoft Authenticator on your phone.'
+                .'<br>2. Open the button below on a computer and scan the QR code with the app.'
+                .'<br>3. Enter the 6-digit code the app shows.',
+            'Account to activate',
+            e($user->email),
+            'Set Up Authenticator →',
+            e($this->email->url($link)),
+            'This link works once and expires in '.self::LINK_DAYS.' days. If you did not register, ignore this e-mail.',
+        );
+    }
+
+    /** The approved registration the e-mailed link was made for, or null when the link was changed, has expired, was replaced or was used. */
+    public function userFromLink(Request $request, int $userId): ?User
+    {
+        if (! URL::hasValidSignature($request, false)) {
+            return null;
+        }
+
+        $user = User::find($userId);
+        $fingerprint = $request->query('fp');
+
+        return $user?->isUnactivatedRegistration() && is_string($fingerprint) && hash_equals($this->fingerprint($user), $fingerprint)
+            ? $user
+            : null;
+    }
+
+    /** Ties a link to one approval: activation_code changes with every new link and is NULL once the account is active. */
+    private function fingerprint(User $user): string
+    {
+        return substr(hash_hmac('sha256', $user->id.'|'.$user->email.'|'.$user->activation_code, (string) config('app.key')), 0, 32);
     }
 
     private function departmentHasOtherHod(User $user): bool
@@ -143,23 +196,12 @@ class UserRegistrationService
         return $hodId !== null && $hodId !== $user->id;
     }
 
-    /** Null on success, otherwise the message for the user. */
-    public function activate(?string $email, ?string $code): ?string
+    /**
+     * $user comes from userFromLink(); $code is from the authenticator app that was just connected. Saves the app and
+     * switches the account on. Null on success, otherwise the message for the user.
+     */
+    public function activate(User $user, ?string $code): ?string
     {
-        // Only a 6-digit code: the "waiting for approval" marker in the same column must never work as one.
-        if ($email === null || $code === null || preg_match('/^\d{6}$/D', $code) !== 1) {
-            return 'Invalid activation code.';
-        }
-
-        $user = User::where('email', $email)
-            ->where('activation_code', $code)
-            ->where('account_status', 'DISABLED')
-            ->first();
-
-        if (! $user) {
-            return 'Invalid activation code.';
-        }
-
         if ($this->departmentHasOtherHod($user)) {
             return self::HOD_EXISTS;
         }
@@ -169,15 +211,24 @@ class UserRegistrationService
         // enabling, so the new account is never picked as its own CEO.
         $managerId = $this->managerIdForNewUser((int) $user->role_id, (int) $user->department_id) ?? $user->manager_id;
 
-        DB::transaction(function () use ($user, $isHod, $managerId) {
+        return DB::transaction(function () use ($user, $code, $isHod, $managerId) {
+            // Locked and looked up again, so the link activates the account once even when it is used twice at the same moment.
+            if (User::whereKey($user->id)->where('activation_code', $user->activation_code)->lockForUpdate()->first() === null) {
+                return self::INVALID_LINK;
+            }
+
+            if ($error = $this->authenticators->finishSetUp($user, $code)) {
+                return $error;
+            }
+
             $user->forceFill(['account_status' => 'ENABLED', 'activation_code' => null, 'manager_id' => $managerId])->save();
 
             if ($isHod) {
                 $this->reassignDepartmentStaffToHod($user->id, (int) $user->department_id);
             }
-        });
 
-        return null;
+            return null;
+        });
     }
 
     /**

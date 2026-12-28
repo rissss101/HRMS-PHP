@@ -51,6 +51,9 @@ Details: `BROWSER_TEST_CHECKLIST.md`. *Origin*: **Conversion** = our Laravel ver
 | B99 | Low | On the attendance page the address lookup often runs before Google Maps has loaded, so "Location Verified (Maps API Offline)" is saved. Retry fixes it | Java | Wait for Maps before looking up the address | Yes | S |
 | B100 | Low | **Fixed 22 Dec.** No screen changed an employee's role; only the server side existed | Java | User Management → Reporting Structure → Change sets the role and supervisor | Yes | S |
 | B102 | Low | **Fixed 22 Dec.** After a single payslip upload from the admin Dashboard the result message was lost (sent as `adminSuccess`, read as `success`) | Java | Found during the admin tidy-up; see the migration plan | No | S |
+| B103 | Low | **Fixed 28 Dec.** On the admin Approvals page a claim waiting for payout had the badge "Rejected" | Java | Shows "Approved" | No | S |
+| B105 | Low | On a phone the employee list of the AI panel on the Team page is wider than the screen when a name is long | Java | Limit the list to the width of the screen | No | S |
+| B104 | Low | On Finance Payouts the dark background behind a pop-up leaves a strip of 24 pixels free at the top | Java | Take the pop-ups out of the page's line spacing | No | S |
 
 ## Wave 1: access and permission risks (done)
 
@@ -66,7 +69,7 @@ P6, P9, P5 and P10 are **fixed** (21 December 2026). P8 and P7 are **accepted by
 
 | P5 | High | Any signed-in staff can open the user-management list | Restrict to admins | Yes | S |Any staff should not be able to access any admin page|
 
-| P10 | High | The performance page is open to anyone in HR or with role 3 or 4 | Restrict to HR Admin, Superadmin, CEO | Yes | S |Another role that able to see the performance page is HOD
+| P10 | High | The performance page is open to anyone in HR or with role 3 or 4 | Restrict to HR Admin, Superadmin, CEO | Yes | S |Another role that able to see the performance page is HOD. **Since 28 Dec 2026: admins only (your decision)**
 
 | P7 | High | Distance, WFH/Outstation and edited claim amounts are self-declared | Recalculate edited amounts on the server; require approval for WFH/Outstation | NO | L |Let it be because i already double check it against requirement and stakeholder
 

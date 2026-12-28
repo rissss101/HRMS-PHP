@@ -10,7 +10,8 @@ class User extends Authenticatable
 {
     /**
      * users.activation_code of a new registration that the Superadmin has not approved yet. After approval the
-     * column holds the 6-digit code, and after activation it is NULL. (account_status is DISABLED until then.)
+     * column holds a random mark of the e-mailed activation link (Java: the 6-digit code itself), and after
+     * activation it is NULL. (account_status is DISABLED until then.)
      */
     public const AWAITING_APPROVAL = 'PENDING';
 
@@ -73,7 +74,7 @@ class User extends Authenticatable
         );
     }
 
-    /** Registered, but not activated yet: waiting for the Superadmin's approval, or approved and holding a code. */
+    /** Registered, but not activated yet: waiting for the Superadmin's approval, or approved and holding an activation link. */
     public function isUnactivatedRegistration(): bool
     {
         return $this->account_status === 'DISABLED' && $this->activation_code !== null;

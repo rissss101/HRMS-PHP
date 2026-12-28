@@ -2,10 +2,14 @@
 
 namespace Tests;
 
+use App\Mail\HtmlNotification;
+use App\Models\Authenticator;
 use App\Models\SuperAdmin;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Testing\TestResponse;
+use PragmaRX\Google2FA\Google2FA;
 
 /**
  * Runs against the local MySQL copy (the schema has no migrations). Every test is
@@ -13,7 +17,8 @@ use Illuminate\Support\Facades\Mail;
  */
 abstract class LocalDatabaseTestCase extends TestCase
 {
-    protected const PASSWORD = 'Abcdef1!x';
+    /** Exactly meets the rule for new passwords: 14 characters, 2 numbers, 2 special characters, upper and lower case. */
+    protected const PASSWORD = 'Abcdefghij12!@';
 
     protected function setUp(): void
     {
@@ -97,4 +102,53 @@ abstract class LocalDatabaseTestCase extends TestCase
         return SuperAdmin::where('username', $name)->firstOrFail();
     }
 
+    /** For this test only (rolled back): as if no admin had saved a notification e-mail on My Profile yet. */
+    protected function withoutSavedAdminEmails(): void
+    {
+        DB::table('audit_logs')->where('action', \App\Services\RecipientResolver::ADMIN_EMAIL_SET)->delete();
+    }
+
+    /** Connects an authenticator app to an account and returns the key in that app. */
+    protected function connectApp(User|SuperAdmin $account): string
+    {
+        $key = (new Google2FA)->generateSecretKey(32);
+        Authenticator::updateOrCreate([$account instanceof SuperAdmin ? 'super_admin_id' : 'user_id' => $account->id],
+            ['secret' => $key, 'confirmed_at' => now(), 'last_used_step' => null]);
+
+        return $key;
+    }
+
+    /** The code an app with this key shows now, or some 30-second steps later (negative: earlier). */
+    protected function appCode(string $key, int $steps = 0): string
+    {
+        return (new Google2FA)->oathTotp($key, intdiv(now()->timestamp, 30) + $steps);
+    }
+
+    /** "Scans" the QR page: returns the key it shows. */
+    protected function scan(TestResponse $page): string
+    {
+        $page->assertOk();
+        $this->assertSame(1, preg_match('/id="authenticatorKey"[^>]*>([A-Z2-7]{32})</', $page->getContent(), $match), 'The page shows no key');
+
+        return $match[1];
+    }
+
+    /** The link in the last activation e-mail to this user, as they would click it. */
+    protected function activationLink(User $user): string
+    {
+        $mail = Mail::sent(HtmlNotification::class,
+            fn ($mail) => $mail->hasTo($user->email) && $mail->subject === 'Activate your Glosev HRMS Account')->last();
+        $this->assertNotNull($mail, 'No activation e-mail was sent');
+        $this->assertSame(1, preg_match('/href="([^"]*\/auth\/activate\/[^"]*)"/', $mail->htmlBody, $match));
+
+        return html_entity_decode($match[1]);
+    }
+
+    /** What a new user does with the e-mailed link: scan the QR code and enter the first code. */
+    protected function activateWithApp(User $user): TestResponse
+    {
+        $link = $this->activationLink($user);
+
+        return $this->post($link, ['code' => $this->appCode($this->scan($this->get($link)))]);
+    }
 }

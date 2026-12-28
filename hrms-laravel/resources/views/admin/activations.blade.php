@@ -15,14 +15,14 @@
 
 <div class="max-w-7xl mx-auto">
     <x-admin.page-header title="Account Activations" icon="how_to_reg"
-        subtitle="People who registered on the login page wait here. Approving sends them a 6-digit activation code by email; their account becomes active once they enter it." />
+        subtitle="People who registered on the login page wait here. Approving emails them an activation link; their account becomes active once they connect an authenticator app." />
 
     <!-- How it works -->
     <ol class="grid grid-cols-1 md:grid-cols-3 gap-3 mb-8">
         @foreach ([
             ['person_add', 'Registers', 'Staff sign up with their company email. The account stays switched off.'],
-            ['task_alt', 'You approve', 'Check the person and their department, then approve. A code is emailed to them.'],
-            ['key', 'They activate', 'They enter the code on the login page and can then sign in.'],
+            ['task_alt', 'You approve', 'Check the person and their department, then approve. A link is emailed to them.'],
+            ['qr_code_scanner', 'They activate', 'They open the link, scan the QR code with an authenticator app, and can then sign in.'],
         ] as $i => [$icon, $label, $text])
         <li class="adm-card flex items-start gap-3 p-4">
             <span class="w-8 h-8 rounded-full bg-primary text-white flex items-center justify-center text-sm font-extrabold flex-shrink-0">{{ $i + 1 }}</span>
@@ -37,8 +37,8 @@
     </ol>
 
     @foreach ([
-        ['awaiting', 'Waiting for your approval', 'Not approved yet. Nobody has been sent a code.', $awaiting, 'adm-badge-amber', 'Awaiting approval', 'inbox', 'pending_actions', 'No registrations are waiting for approval.'],
-        ['code-sent', 'Approved, not activated yet', 'A code was emailed, but the person has not entered it. Resend it if it was lost.', $codeSent, 'adm-badge-blue', 'Code sent', 'mark_email_read', 'outgoing_mail', 'Nobody is waiting to enter an activation code.'],
+        ['awaiting', 'Waiting for your approval', 'Not approved yet. Nobody has been sent a link.', $awaiting, 'adm-badge-amber', 'Awaiting approval', 'inbox', 'pending_actions', 'No registrations are waiting for approval.'],
+        ['link-sent', 'Approved, not activated yet', 'A link was emailed, but the person has not used it. It works for 7 days; resend it if it was lost or has expired.', $linkSent, 'adm-badge-blue', 'Link sent', 'mark_email_read', 'outgoing_mail', 'Nobody is waiting to activate their account.'],
     ] as [$key, $title, $hint, $rows, $badge, $badgeText, $emptyIcon, $headIcon, $emptyText])
     <section id="section-{{ $key }}" class="adm-card mb-6 overflow-hidden" aria-labelledby="heading-{{ $key }}">
         <div class="adm-card-header">

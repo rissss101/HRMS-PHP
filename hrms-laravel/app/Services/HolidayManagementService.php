@@ -21,6 +21,7 @@ class HolidayManagementService
         private LeaveBalanceService $balances,
         private EmergencyLeaveSplit $split,
         private NotificationService $notifications,
+        private AmendmentNotifier $amendments,
     ) {}
 
     /** Holidays that apply in the year, plus the removed ones so they can be restored. @return array<int, object> */
@@ -221,8 +222,9 @@ class HolidayManagementService
     {
         ksort($confirmed);
         $notices = [];
+        $changes = [];
 
-        $this->transaction(function () use ($confirmed, $admin, &$notices) {
+        $this->transaction(function () use ($confirmed, $admin, &$notices, &$changes) {
             foreach ($confirmed as $leaveId => $shown) {
                 $this->balances->lockForLeave($leaveId); // balance row first, then the leave row
                 $row = DB::selectOne('SELECT user_id, leave_type, start_date, end_date, total_days, status FROM leave_requests
@@ -241,6 +243,8 @@ class HolidayManagementService
                 // A day added back to emergency leave that no longer fits goes to unpaid leave.
                 $split = $new > $old ? $this->split->enforce($leaveId, $row->status, $old, $admin) : null;
                 $this->audit('LEAVE', $leaveId, 'HOLIDAY_RECALC', $admin, 'old: total_days='.Balance::days($old)." | new: total_days=$new");
+                $changes[] = ['id' => $leaveId, 'userId' => (int) $row->user_id, 'type' => (string) $row->leave_type, 'start' => $row->start_date,
+                    'end' => $row->end_date, 'old' => $old, 'new' => (float) $new, 'status' => (string) $row->status];
                 $notices[] = [(int) $row->user_id, "Your {$row->leave_type} leave ({$row->start_date} to {$row->end_date}) is now $new day(s), was "
                     .Balance::days($old).', because the public holiday list changed.'.($split ? ' '.$split->describe() : '')];
             }
@@ -249,6 +253,7 @@ class HolidayManagementService
         foreach ($notices as [$userId, $message]) {
             $this->notifications->create($userId, 'LEAVE_DAYS_UPDATED', 'Leave days updated', $message);
         }
+        $this->amendments->leaveDaysRecalculated($changes); // new (28 Dec 2026): the HODs and the admins are e-mailed
 
         return count($notices);
     }

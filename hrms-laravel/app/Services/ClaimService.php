@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CashAdvanceSettlement;
 use App\Models\Claim;
 use App\Models\ClaimItem;
 use App\Models\ClaimToll;
@@ -20,6 +21,9 @@ use Throwable;
 class ClaimService
 {
     public const MEDICAL_LIMIT = '300.00';
+
+    /** New (28 Dec 2026): Point A, Point B and up to 8 more points on a one-way trip. */
+    public const MAX_POINTS = 10;
 
     /** The browser may differ from the server by this much because JavaScript rounds floats (S7). */
     private const TOLERANCE = '0.02';
@@ -53,7 +57,7 @@ class ClaimService
 
     /**
      * The mileage amount the claim form should have produced: 0.65 per km, rounded per leg, plus tolls above zero.
-     * Round trips use the two leg distances in the trip breakdown (as claim.js does).
+     * Round trips use the two leg distances in the trip breakdown (as claim.js does); so does a one-way trip with stops.
      *
      * @param  list<string>  $tollAmounts
      * @return array{amount: string, distance: string}
@@ -73,6 +77,12 @@ class ClaimService
                 $distance = bcadd($one, $two, 2);
                 $claim = bcadd($perLeg($one), $perLeg($two), 2);
             }
+        } elseif ($tripType === 'ONE_WAY' && ($legs = $this->stopLegs($breakdown)) !== []) {
+            $distance = $claim = '0.00';
+            foreach ($legs as $leg) {
+                $distance = bcadd($distance, $leg['distanceKm'], 2);
+                $claim = bcadd($claim, $perLeg($leg['distanceKm']), 2);
+            }
         }
 
         $tolls = '0.00';
@@ -83,6 +93,63 @@ class ClaimService
         }
 
         return ['amount' => bcadd($claim, $tolls, 2), 'distance' => $distance];
+    }
+
+    // ── One-way trips with stops (new, 28 Dec 2026) ─────────────────────────────
+
+    /**
+     * The trip as claim.js sends it, checked and written again: 3 to 10 points in the order they were visited, and
+     * Google's distance between each two. Null when it cannot be read. "tooMany" when there are more than 10 points.
+     *
+     * @return array{points: list<string>, json: string}|'tooMany'|null
+     */
+    public function readStops(string $breakdown): array|string|null
+    {
+        $data = json_decode($breakdown, true);
+        $points = is_array($data) && is_array($data['points'] ?? null) ? array_values($data['points']) : [];
+        $legs = is_array($data) && is_array($data['legs'] ?? null) ? array_values($data['legs']) : [];
+
+        if (count($points) > self::MAX_POINTS) {
+            return 'tooMany';
+        }
+        if (count($points) < 3 || count($legs) !== count($points) - 1) {
+            return null;
+        }
+
+        $clean = [];
+        foreach ($points as $point) {
+            $name = is_array($point) && is_string($point['name'] ?? null) ? mb_substr(trim($point['name']), 0, 255) : '';
+            if ($name === '') {
+                return null;
+            }
+            $number = fn (string $key) => is_int($point[$key] ?? null) || is_float($point[$key] ?? null) ? round((float) $point[$key], 7) : null;
+            $clean[] = ['name' => $name, 'lat' => $number('lat'), 'lng' => $number('lng')];
+        }
+
+        $out = [];
+        foreach ($legs as $i => $leg) {
+            $km = is_array($leg) && is_scalar($leg['distanceKm'] ?? null) ? self::money((string) $leg['distanceKm']) : null;
+            if ($km === null || bccomp($km, '0', 2) < 0) {
+                return null;
+            }
+            $out[] = [
+                'origin' => $clean[$i]['name'], 'destination' => $clean[$i + 1]['name'], 'distanceKm' => $km,
+                'amount' => self::money(bcmul($km, Claim::MILEAGE_RATE_PER_KM, 4)) ?? '0.00',
+            ];
+        }
+
+        return [
+            'points' => array_column($clean, 'name'),
+            'json' => json_encode(['tripType' => 'ONE_WAY', 'points' => $clean, 'legs' => $out], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    /** The legs of a stored one-way trip with stops; empty for every other claim. @return list<array{origin: string, destination: string, distanceKm: string, amount: string}> */
+    public function stopLegs(?string $breakdown): array
+    {
+        $stops = trim((string) $breakdown) === '' ? null : $this->readStops((string) $breakdown);
+
+        return is_array($stops) ? json_decode($stops['json'], true)['legs'] : [];
     }
 
     /** The submitted amount when it is within the rounding tolerance of the expected one, else the expected one. */
@@ -115,8 +182,10 @@ class ClaimService
             ->leftJoin('payout_transactions as pt', 'claims.payout_transaction_id', '=', 'pt.id')
             ->where('claims.user_id', $userId)
             ->orderByDesc('claims.id')
-            ->select('claims.*', 'pt.receipt_url as payout_receipt_url')
-            ->with('tolls')
+            ->select('claims.*', 'pt.receipt_url as payout_receipt_url', 'pt.total_amount as payout_total')
+            ->selectRaw('(SELECT t.receipt_url FROM cash_advance_settlements s JOIN payout_transactions t ON t.id = s.paid_transaction_id
+                WHERE s.claim_id = claims.id) AS advance_receipt_url')
+            ->with(['tolls', 'advance'])
             ->skip(($page - 1) * $size)
             ->take($size)
             ->get();
@@ -169,11 +238,19 @@ class ClaimService
      *
      * @param  array<string, mixed>  $data
      * @param  list<array{name: string, amount: string}>  $tolls
+     * @param  string|null  $purpose  what a cash advance is for (new, 28 Dec 2026)
      */
-    public function submit(array $data, array $tolls = []): ?int
+    public function submit(array $data, array $tolls = [], ?string $purpose = null): ?int
     {
         try {
-            $claim = Claim::create($data + ['status' => 'PENDING_SV']);
+            $claim = DB::transaction(function () use ($data, $purpose) {
+                $claim = Claim::create($data + ['status' => 'PENDING_SV']);
+                if ($purpose !== null) {
+                    CashAdvanceSettlement::create(['claim_id' => $claim->id, 'purpose' => $purpose]);
+                }
+
+                return $claim;
+            });
         } catch (QueryException $e) {
             report($e);
 
@@ -227,15 +304,63 @@ class ClaimService
         return Claim::where('id', $claimId)->update(['receipt_url' => $url]) > 0;
     }
 
-    /** Stage 2 of a cash advance: the receipt arrives and the claim waits for verification. Only after the first approval (B8). */
-    public function uploadReceipt(int $claimId, int $userId, string $url): bool
+    /**
+     * Why the receipt of this cash advance cannot be handed in now, or null when it can. The rules of the two upload
+     * dialogs: approved (B8), date of use reached, and (new, 28 Dec 2026) transferred by Finance.
+     */
+    public function evidenceRefusal(?Claim $claim): ?string
     {
-        return DB::update(
-            "UPDATE claims SET receipt_url = ?, status = 'PENDING_VERIFICATION', performance_penalty = 0
-             WHERE id = ? AND user_id = ? AND status IN ('APPROVED', 'INCOMPLETE')
-               AND (proposed_date IS NULL OR CURRENT_DATE >= proposed_date)",
-            [$url, $claimId, $userId]
-        ) > 0;
+        return match (true) {
+            $claim === null => null, // the upload itself reports a claim that is not there
+            $claim->isAwaitingProposedDate() => 'Receipt can only be uploaded on or after the Proposed Use Date ('.$claim->effectiveProposedDate()->format('Y-m-d').').',
+            $claim->isBeforeApproval() => 'Receipt can only be uploaded after the cash advance has been approved.',
+            $claim->isAwaitingTransfer() => 'Receipt can only be uploaded after Finance has transferred the cash advance.',
+            default => null,
+        };
+    }
+
+    /**
+     * New (28 Dec 2026): the "Actual amount used" typed with the receipt. Zero is allowed: nothing was spent.
+     *
+     * @return array{0: string|null, 1: string|null} the amount, or the message to show
+     */
+    public function actualAmount(?string $text): array
+    {
+        if ($text === null || trim($text) === '') {
+            return [null, 'Actual amount used is required.'];
+        }
+        $amount = self::money($text);
+        if ($amount === null || bccomp($amount, '99999999.99', 2) > 0) {
+            return [null, 'Invalid actual amount. Please enter a valid number.'];
+        }
+
+        return bccomp($amount, '0', 2) < 0 ? [null, 'Actual amount used cannot be negative.'] : [$amount, null];
+    }
+
+    /**
+     * Stage 2 of a cash advance: the receipt and the amount really spent arrive, and the claim waits for verification.
+     * Only after the first approval (B8), the transfer by Finance and the date of use. Late evidence clears the flag.
+     */
+    public function uploadReceipt(int $claimId, int $userId, string $url, string $actualAmount): bool
+    {
+        return DB::transaction(function () use ($claimId, $userId, $url, $actualAmount) {
+            $claim = Claim::where('id', $claimId)->where('user_id', $userId)->lockForUpdate()->first();
+
+            if ($claim === null || ! $claim->isAdvance() || $claim->isAwaitingTransfer()
+                || ! in_array(strtoupper((string) $claim->status), ['APPROVED', 'INCOMPLETE'], true)
+                || ($claim->proposed_date !== null && today()->lt($claim->proposed_date))) {
+                return false;
+            }
+
+            Claim::where('id', $claimId)->update(['receipt_url' => $url, 'status' => 'PENDING_VERIFICATION', 'performance_penalty' => 0]);
+            // An advance without a row was made and transferred before the table existed.
+            $row = $claim->advance ?? new CashAdvanceSettlement([
+                'claim_id' => $claimId, 'purpose' => CashAdvanceSettlement::PURCHASE, 'paid_at' => $claim->stage1_approved_at ?? now(),
+            ]);
+            $row->fill(['actual_amount' => $actualAmount])->save();
+
+            return true;
+        });
     }
 
     /**
@@ -245,15 +370,22 @@ class ClaimService
      * @param  array<string, mixed>  $values
      * @param  list<array{category: string, description: string, amount: string}>  $items
      * @param  list<array{name: string, amount: string}>  $tolls
+     * @param  string|null  $purpose  for a cash advance; null for every other type
      */
-    public function updatePending(int $claimId, int $userId, array $values, array $items, array $tolls): bool
+    public function updatePending(int $claimId, int $userId, array $values, array $items, array $tolls, ?string $purpose = null): bool
     {
         try {
-            return DB::transaction(function () use ($claimId, $userId, $values, $items, $tolls) {
+            return DB::transaction(function () use ($claimId, $userId, $values, $items, $tolls, $purpose) {
                 if (Claim::where('id', $claimId)->where('user_id', $userId)->whereIn('status', ['PENDING', 'PENDING_SV'])->lockForUpdate()->first() === null) {
                     return false;
                 }
                 Claim::where('id', $claimId)->update($values);
+
+                if ($purpose !== null) {
+                    CashAdvanceSettlement::updateOrCreate(['claim_id' => $claimId], ['purpose' => $purpose]);
+                } else {
+                    CashAdvanceSettlement::where('claim_id', $claimId)->delete(); // no longer an advance
+                }
 
                 ClaimItem::where('claim_id', $claimId)->delete();
                 foreach ($items as $item) {

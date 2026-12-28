@@ -75,7 +75,8 @@
             Leave Balances &mdash; {{ $currentYear }}
         </h2>
 
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-md">
+        {{-- Five boxes since the late attendance box: one row on wide screens, below that the last box fills its row --}}
+        <div class="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-md">
 
             <!-- Annual Leave -->
             <div class="stat-card" role="region" aria-label="Annual Leave balance">
@@ -154,6 +155,27 @@
                     <span class="w-2 h-2 rounded-full bg-tertiary animate-pulse" aria-hidden="true"></span>
                     <p class="font-label-sm text-label-sm text-tertiary">On duty &mdash; {{ $currentMonth }}</p>
                 </div>
+            </div>
+
+            <!-- Late Attendance (new on request, 26 December 2026; not in Java) -->
+            <div class="stat-card col-span-2 2xl:col-span-1" role="region" aria-label="Late attendance this year">
+                <div class="flex justify-between items-start mb-md">
+                    <div>
+                        <p class="font-label-sm text-label-sm text-secondary uppercase mb-xs">Late Attendance</p>
+                        <p class="font-headline-lg text-headline-lg text-on-surface">{{ $lateTime }}</p>
+                        <p class="font-body-md text-body-md text-secondary">total in {{ $currentYear }}</p>
+                    </div>
+                    <div class="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center shrink-0">
+                        <span class="material-symbols-outlined text-amber-600 text-[18px]" style="font-variation-settings:'FILL' 1;">schedule</span>
+                    </div>
+                </div>
+                <p class="font-label-sm text-label-sm text-secondary">
+                    @if ($lateDays === 0)
+                    No late days
+                    @else
+                    {{ $lateDays }} late day{{ $lateDays === 1 ? '' : 's' }}, counted from 9:00&nbsp;AM
+                    @endif
+                </p>
             </div>
 
         </div>

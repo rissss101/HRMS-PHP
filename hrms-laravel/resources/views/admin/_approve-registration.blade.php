@@ -3,15 +3,15 @@
     @csrf
     <input type="hidden" name="userId" value="{{ $emp->id }}" />
     <input type="hidden" name="returnUrl" value="{{ $returnUrl }}" />
-    @if ($emp->registration === 'CODE_SENT')
+    @if ($emp->registration === 'LINK_SENT')
     <button type="submit" class="adm-btn adm-btn-sm adm-btn-secondary"
-            onclick="return confirm({{ \Illuminate\Support\Js::from('Send a new activation code to '.$emp->email.'? The old code stops working.') }});">
+            onclick="return confirm({{ \Illuminate\Support\Js::from('Send a new activation link to '.$emp->email.'? The old link stops working.') }});">
         <span class="material-symbols-outlined text-[16px]">forward_to_inbox</span>
-        Resend Code
+        Resend Link
     </button>
     @else
     <button type="submit" class="adm-btn adm-btn-sm adm-btn-success"
-            onclick="return confirm({{ \Illuminate\Support\Js::from('Approve the registration and send an activation code to '.$emp->email.'?') }});">
+            onclick="return confirm({{ \Illuminate\Support\Js::from('Approve the registration and send an activation link to '.$emp->email.'?') }});">
         <span class="material-symbols-outlined text-[16px]">check</span>
         Approve
     </button>

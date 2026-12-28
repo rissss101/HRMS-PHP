@@ -33,8 +33,8 @@ class AiReview
         foreach ($claims as $c) {
             if ($unreconciled($c)) {
                 $this->conflict($la, 'HIGH', 'INCOMPLETE_CASH_ADVANCE', 'EMP_TARGET has an unreconciled Cash Advance (RM '.$this->money($c['amount'])
-                    ." for use date {$c['date']}) flagged INCOMPLETE: no receipt ".M::CASH_ADVANCE_FLAG_WEEKS.' weeks after the use date (receipts are due within '
-                    .M::CASH_ADVANCE_RECEIPT_HOURS.' hours).');
+                    ." for use date {$c['date']}) flagged INCOMPLETE: no receipt in time (receipts are due within "
+                    .M::CASH_ADVANCE_RECEIPT_PERIOD.' after the use date).');
             }
             if (! M::counts($c['status'])) {
                 continue;
@@ -290,7 +290,7 @@ class AiReview
         $days = $f['days'];
         $in = " in $days attendance day".($days === 1 ? '' : 's');
         $lateAfter = M::LATE_AFTER;
-        $hours = M::CASH_ADVANCE_RECEIPT_HOURS;
+        $period = M::CASH_ADVANCE_RECEIPT_PERIOD;
         $months = $la['months'];
         $strengths = [];
 
@@ -330,9 +330,9 @@ class AiReview
         // Each area: [point, evidence, suggested action, 30-day goal (self) or follow-up (manager), check-in question]
         $areas = [];
         if (($n = $f['incomplete']) > 0) {
-            $areas[] = ['Cash advance receipts outstanding', "$n cash advance(s) flagged INCOMPLETE: no receipt ".M::CASH_ADVANCE_FLAG_WEEKS.' weeks after the use date',
-                $self ? "Upload the missing receipt(s), and send future receipts within $hours hours of the use date." : 'Check with Finance whether the receipt(s) now exist.',
-                $self ? "Upload the $n missing cash advance receipt(s) within 7 days, and every new receipt within $hours hours." : "Follow up: the $n outstanding cash advance receipt(s), with Finance.",
+            $areas[] = ['Cash advance receipts outstanding', "$n cash advance(s) flagged INCOMPLETE: no receipt in time",
+                $self ? "Upload the missing receipt(s), and send future receipts within $period after the use date." : 'Check with Finance whether the receipt(s) now exist.',
+                $self ? "Upload the $n missing cash advance receipt(s) within 7 days, and every new receipt within $period after the use date." : "Follow up: the $n outstanding cash advance receipt(s), with Finance.",
                 'Is anything stopping the cash advance receipts from being uploaded?'];
         }
         if (($n = $f['autoMc']) > 0) {
@@ -378,7 +378,7 @@ class AiReview
                 $actions[] = "Keep 0 missed punches and clock in by $lateAfter every day for the next 30 days.";
             }
             if (count($actions) < 2) {
-                $actions[] = "Upload every claim receipt within $hours hours of the use date for the next 30 days.";
+                $actions[] = "Upload every cash advance receipt within $period after the use date for the next 30 days.";
             }
             if ($days === 0) {
                 array_unshift($actions, 'Clock in and out every working day for the next 30 days so there is enough data for a review.');

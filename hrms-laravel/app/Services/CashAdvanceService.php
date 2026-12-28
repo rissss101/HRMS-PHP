@@ -2,18 +2,22 @@
 
 namespace App\Services;
 
-use Carbon\CarbonImmutable;
+use App\Models\CashAdvanceSettlement;
+use App\Models\Claim;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 /*
  * Replaces: hrms-java/.../util/CashAdvanceScheduler.java. Each row is claimed by an UPDATE before
  * anything is sent, so a second run does nothing twice. Typed values are escaped (S19).
+ * Changed on request (28 Dec 2026): the reminder goes to Finance for every advance that still has to be transferred, and
+ * an advance is flagged as soon as its deadline has passed (48 hours or 2 weeks after the date of use, by its purpose),
+ * with one e-mail. Java sent three weekly warnings first.
  */
 class CashAdvanceService
 {
-    private const DATE = 'COALESCE(c.proposed_date, c.purchase_date)';
-
     public function __construct(
         private EmailService $email,
         private RecipientResolver $recipients,
@@ -23,179 +27,116 @@ class CashAdvanceService
     public function run(): void
     {
         $this->safely(fn () => $this->alertFinance());
-        $this->safely(fn () => $this->escalateMissingReceipts());
+        $this->safely(fn () => $this->flagMissingReceipts());
     }
 
-    /** Two days before the advance is to be used. */
+    /** From two days before the advance is to be used, once, while Finance has not transferred it. */
     private function alertFinance(): void
     {
-        $rows = DB::select(
-            'SELECT c.id, c.user_id, c.amount, c.remarks, '.self::DATE.' AS use_date, u.full_name, d.name AS department_name '
-            .'FROM claims c JOIN users u ON c.user_id = u.id LEFT JOIN departments d ON u.department_id = d.id '
-            ."WHERE c.claim_type IN ('ADVANCE', 'CASH_ADV') AND c.status IN ('APPROVED', 'INCOMPLETE') "
-            .'AND '.self::DATE.' = DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY) AND c.transfer_notified = 0'
-        );
+        $claims = $this->openAdvances()->where('transfer_notified', 0)
+            ->whereRaw('COALESCE(proposed_date, purchase_date) <= DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY)')->get()
+            ->filter(fn (Claim $claim) => $claim->isAwaitingTransfer());
 
-        $finance = $this->recipients->hrEmail(); // Java sends the "finance" alert to the HR address
-
-        foreach ($rows as $row) {
-            $this->safely(function () use ($row, $finance) {
-                if (DB::update('UPDATE claims SET transfer_notified = 1 WHERE id = ? AND transfer_notified = 0', [$row->id]) === 0) {
+        foreach ($claims as $claim) {
+            $this->safely(function () use ($claim) {
+                if (DB::update('UPDATE claims SET transfer_notified = 1 WHERE id = ? AND transfer_notified = 0', [$claim->id]) === 0) {
                     return;
                 }
 
-                $name = $row->full_name ?? 'Staff';
-                $subject = "Action Required: Cash Advance for $name requires transfer by {$row->use_date}.";
-                $amount = number_format((float) $row->amount, 2, '.', '');
+                $user = User::query()->find($claim->user_id);
+                $name = $user?->full_name ?? 'Staff';
+                $date = $claim->effectiveProposedDate()?->format('Y-m-d');
+                $subject = "Action Required: Cash Advance for $name requires transfer by $date.";
 
-                $this->email->send($finance, $subject, $this->email->html(
+                $this->email->send($this->recipients->financeEmail(), $subject, $this->email->html(
                     'FINANCE & CLAIMS', 'Action Required: Upcoming Cash Advance Transfer', 'Finance Department', e($subject),
-                    'Cash Advance Transfer Details (T-Minus 2 Days):',
-                    '<strong>Employee:</strong> '.e($name)." (ID: #{$row->user_id})<br>"
-                        .'<strong>Department:</strong> '.e($row->department_name ?? 'General').'<br>'
-                        ."<strong>Approved Amount:</strong> RM $amount<br>"
-                        ."<strong>Proposed Date of Use:</strong> {$row->use_date}<br>"
-                        .'<strong>Purpose / Remarks:</strong> '.e($row->remarks ?? '-'),
-                    'View Pending Transfers →', $this->email->url('admin/approvals?category=transfers'),
-                    'This record has been queued in the Pending Transfer tab on the Finance / Admin dashboard.'
+                    'Cash Advance Transfer Details:',
+                    '<strong>Employee:</strong> '.e($name)." (ID: #{$claim->user_id})<br>"
+                        .'<strong>Department:</strong> '.e(DB::table('departments')->where('id', $user?->department_id)->value('name') ?? 'General').'<br>'
+                        ."<strong>Approved Amount:</strong> RM {$this->amount($claim)}<br>"
+                        ."<strong>Proposed Date of Use:</strong> $date<br>"
+                        ."<strong>Purpose:</strong> {$claim->advancePurposeLabel()}<br>"
+                        .'<strong>Remarks:</strong> '.e($claim->remarks ?? '-'),
+                    'Open Finance Payouts →', $this->email->url('finance/payouts'),
+                    'This cash advance is waiting in the Finance Payouts list.'
                 ));
 
-                $this->audit($row, 'FINANCE_TRANSFER_ALERT',
-                    "Dispatched T-2 Finance transfer alert for Cash Advance #{$row->id} ($name, RM {$row->amount}, Proposed Date: {$row->use_date}).");
+                $this->audit($claim, 'FINANCE_TRANSFER_ALERT',
+                    "Dispatched Finance transfer alert for Cash Advance #{$claim->id} ($name, RM {$claim->amount}, Proposed Date: $date).");
             });
         }
     }
 
-    /** No receipt more than 2 days after the date of use: warnings a week apart, then INCOMPLETE. Approved advances only (B77). */
-    private function escalateMissingReceipts(): void
+    /**
+     * The deadline has passed and there is no receipt: INCOMPLETE at once. The receipt can still be uploaded afterwards;
+     * escalation_level 3 then keeps the late receipt in the performance figures, as in Java.
+     */
+    private function flagMissingReceipts(): void
     {
-        $rows = DB::select(
-            'SELECT c.id, c.user_id, c.amount, '.self::DATE.' AS use_date, c.escalation_level, c.last_escalation_date, '
-            .'u.full_name, u.email FROM claims c JOIN users u ON c.user_id = u.id '
-            ."WHERE c.claim_type IN ('ADVANCE', 'CASH_ADV') AND (c.receipt_url IS NULL OR TRIM(c.receipt_url) = '') "
-            .'AND '.self::DATE.' IS NOT NULL AND CURRENT_DATE > DATE_ADD('.self::DATE.', INTERVAL 2 DAY) '
-            ."AND c.status = 'APPROVED'"
-        );
+        $claims = $this->openAdvances()->whereRaw("(receipt_url IS NULL OR TRIM(receipt_url) = '')")->get()
+            ->filter(fn (Claim $claim) => ! $claim->isAwaitingTransfer() && $claim->evidenceDueDate() !== null && today()->gt($claim->evidenceDueDate()));
 
-        foreach ($rows as $row) {
-            $this->safely(fn () => $this->escalate($row));
+        foreach ($claims as $claim) {
+            $this->safely(fn () => $this->flag($claim));
         }
     }
 
-    private function escalate(object $row): void
+    private function flag(Claim $claim): void
     {
-        $level = (int) $row->escalation_level;
-        $waited = $row->last_escalation_date === null ? 999
-            : (int) CarbonImmutable::parse($row->last_escalation_date)->diffInDays(CarbonImmutable::today());
+        $due = $claim->evidenceDueDate()->format('Y-m-d');
+        $useDate = $claim->effectiveProposedDate()->format('Y-m-d');
+        $period = CashAdvanceSettlement::EVIDENCE_PERIOD[$claim->advancePurpose()];
+        $note = "System Auto-Flagged INCOMPLETE: Cash Advance receipt not uploaded by $due.";
 
-        if ($level !== 0 && $waited < 7) {
-            return;
-        }
-
-        $amount = number_format((float) $row->amount, 2, '.', '');
-
-        if ($level >= 3) {
-            $note = 'System Auto-Flagged INCOMPLETE: Missing Cash Advance receipt after 3-week escalation window.';
-            $changed = DB::update(
-                "UPDATE claims SET status = 'INCOMPLETE', performance_penalty = 1, last_escalation_date = CURRENT_DATE, "
-                ."remarks = IF(remarks IS NULL OR TRIM(remarks) = '', ?, CONCAT(remarks, ' [', ?, ']')) "
-                ."WHERE id = ? AND status = 'APPROVED'",
-                [$note, $note, $row->id]
-            );
-
-            if ($changed === 0) {
-                return;
-            }
-
-            $this->warn($row, 'Notice: Cash Advance Permanently Flagged as INCOMPLETE', 'EXPENSE CLAIMS COMPLIANCE',
-                'Notice: Cash Advance Permanently Flagged as INCOMPLETE',
-                "Because no official receipt was uploaded following 3 weekly escalation warnings for your Cash Advance (Proposed Use Date: {$row->use_date}), your record has been permanently flagged as INCOMPLETE.",
-                'Compliance & Analytics Penalty Notice:',
-                "<strong>Cash Advance ID:</strong> #{$row->id}<br><strong>Amount:</strong> RM $amount<br>"
-                    ."<strong>Proposed Use Date:</strong> {$row->use_date}<br>"
-                    .'<strong>New Status:</strong> INCOMPLETE (Permanent Compliance Flag)<br>'
-                    .'<strong>Impact:</strong> Recorded as a negative claim performance metric in the AI Analytics engine.',
-                'View My Claims →', 'Please contact Finance and Human Resources immediately regarding payroll reconciliation.');
-
-            $this->notifications->create((int) $row->user_id, 'CASH_ADV_INCOMPLETE_PENALTY', 'Cash Advance Permanently Flagged Incomplete',
-                "Your Cash Advance (#{$row->id} for RM $amount) has been permanently marked INCOMPLETE after 3 weeks without a receipt.");
-            $this->audit($row, 'CASH_ADV_PERMANENT_INCOMPLETE',
-                "Cash Advance #{$row->id} permanently set to status='INCOMPLETE' and performance_penalty=1 after 3-week receipt escalation window.");
-
-            return;
-        }
-
-        $next = $level + 1;
         $changed = DB::update(
-            "UPDATE claims SET escalation_level = ?, last_escalation_date = CURRENT_DATE WHERE id = ? AND escalation_level = ? AND status = 'APPROVED'",
-            [$next, $row->id, $level]
+            "UPDATE claims SET status = 'INCOMPLETE', performance_penalty = 1, escalation_level = 3, last_escalation_date = CURRENT_DATE, "
+            ."remarks = IF(remarks IS NULL OR TRIM(remarks) = '', ?, CONCAT(remarks, ' [', ?, ']')) "
+            ."WHERE id = ? AND status = 'APPROVED' AND (receipt_url IS NULL OR TRIM(receipt_url) = '')",
+            [$note, $note, $claim->id]
         );
-
         if ($changed === 0) {
             return;
         }
 
-        $details = fn (string $label, string $last) => "<strong>Cash Advance ID:</strong> #{$row->id}<br><strong>Amount:</strong> RM $amount<br>"
-            ."<strong>Proposed Use Date:</strong> {$row->use_date}<br><strong>Escalation Level:</strong> $label<br>$last";
+        $user = User::query()->find($claim->user_id);
+        $amount = $this->amount($claim);
+        $title = 'Cash Advance Flagged: Receipt Not Uploaded in Time';
+        $to = trim((string) $user?->email) !== '' ? trim($user->email) : $this->recipients->userEmail((int) $claim->user_id);
 
-        [$subject, $title, $body, $calloutTitle, $callout, $button, $footer, $noticeTitle, $notice, $auditText] = match ($next) {
-            1 => [
-                'Warning 1: Missing Cash Advance Receipt (48-Hour Window Expired)',
-                'Warning 1: Cash Advance Receipt Overdue',
-                "The mandatory 48-hour post-use window to upload your official receipt for your Cash Advance (Proposed Use Date: {$row->use_date}) has expired.",
-                'Escalation Notice (Warning 1 of 3):',
-                $details('Level 1 (First Warning)', '<strong>Action Required:</strong> Please upload your official receipt immediately to reconcile this advance.'),
-                'Upload Receipt Now →',
-                'Failure to reconcile this Cash Advance within the 3-week escalation window will permanently flag your record as INCOMPLETE in staff performance analytics.',
-                'Warning 1: Cash Advance Receipt Overdue',
-                "Your Cash Advance (#{$row->id} for RM $amount, use date {$row->use_date}) is missing its receipt after 48 hours. Please upload immediately.",
-                "Warning Email 1 dispatched for Cash Advance #{$row->id} (48h post-use receipt missed). Escalation level set to 1.",
-            ],
-            2 => [
-                'Warning 2: Overdue Cash Advance Receipt (2nd Escalation Notice)',
-                'Warning 2: Cash Advance Receipt Still Missing',
-                "It has been 7 days since our first warning regarding your unreconciled Cash Advance (Proposed Use Date: {$row->use_date}). No receipt has been uploaded.",
-                'Escalation Notice (Warning 2 of 3):',
-                $details('Level 2 (Second Warning)', '<strong>Action Required:</strong> Upload your receipt immediately.'),
-                'Upload Receipt Now →',
-                'You have 14 days remaining before this Cash Advance is permanently flagged as INCOMPLETE.',
-                'Warning 2: Cash Advance Receipt Still Missing',
-                "Second warning: Your Cash Advance (#{$row->id} for RM $amount) receipt is still overdue after 1 week.",
-                "Warning Email 2 dispatched for Cash Advance #{$row->id} (7 days after Warning 1). Escalation level set to 2.",
-            ],
-            default => [
-                'FINAL WARNING (Warning 3): Cash Advance Receipt Overdue',
-                'Final Warning: Cash Advance Receipt Overdue',
-                "This is your 3rd and FINAL warning regarding your unreconciled Cash Advance (Proposed Use Date: {$row->use_date}). If no receipt is uploaded within 7 days, this advance will be permanently flagged as INCOMPLETE.",
-                'Final Escalation Notice (Warning 3 of 3):',
-                $details('Level 3 (Final Warning)', '<strong>Deadline:</strong> 7 days remaining before permanent INCOMPLETE status and AI Analytics performance penalty.'),
-                'Upload Receipt Immediately →',
-                'This final warning has been logged in the compliance audit system.',
-                'FINAL WARNING: Cash Advance Receipt Overdue',
-                "Final warning (3/3): Upload receipt for Cash Advance #{$row->id} (RM $amount) within 7 days to avoid permanent INCOMPLETE status.",
-                "Final Warning Email 3 dispatched for Cash Advance #{$row->id} (7 days after Warning 2). Escalation level set to 3.",
-            ],
-        };
-
-        $this->warn($row, $subject, 'EXPENSE CLAIMS ESCALATION', $title, $body, $calloutTitle, $callout, $button, $footer);
-        $this->notifications->create((int) $row->user_id, "CASH_ADV_WARNING_$next", $noticeTitle, $notice);
-        $this->audit($row, "CASH_ADV_ESCALATION_L$next", $auditText);
-    }
-
-    private function warn(object $row, string $subject, string $module, string $title, string $body, string $calloutTitle, string $callout, string $button, string $footer): void
-    {
-        $to = trim((string) $row->email) !== '' ? trim($row->email) : $this->recipients->userEmail((int) $row->user_id);
-
-        $this->email->send($to, $subject, $this->email->html(
-            $module, $title, e($row->full_name ?? 'Employee'), $body, $calloutTitle, $callout, $button, $this->email->url('Claims'), $footer
+        $this->email->send($to, "Notice: Cash Advance #{$claim->id} Flagged as INCOMPLETE", $this->email->html(
+            'EXPENSE CLAIMS COMPLIANCE', $title, e($user?->full_name ?? 'Employee'),
+            "The receipt for your cash advance was due by $due ($period after the date of use) and has not been uploaded, so the advance is now flagged as INCOMPLETE. "
+                .'You can still upload the receipt, together with the actual amount used. Please do so as soon as possible.',
+            'Compliance & Analytics Penalty Notice:',
+            "<strong>Cash Advance ID:</strong> #{$claim->id}<br><strong>Amount:</strong> RM $amount<br>"
+                ."<strong>Purpose:</strong> {$claim->advancePurposeLabel()}<br>"
+                ."<strong>Proposed Use Date:</strong> $useDate<br><strong>Receipt Due By:</strong> $due<br>"
+                .'<strong>New Status:</strong> INCOMPLETE<br>'
+                .'<strong>Impact:</strong> Recorded as a negative claim performance metric in the AI Analytics engine.',
+            'Upload Receipt Now →', $this->email->url('claims'), 'Please contact the Finance Department if you have any questions.'
         ));
+
+        $this->notifications->create((int) $claim->user_id, 'CASH_ADV_INCOMPLETE_PENALTY', $title,
+            "Your Cash Advance (#{$claim->id} for RM $amount) is flagged INCOMPLETE: its receipt was due by $due. Please upload it with the actual amount used.");
+        $this->audit($claim, 'CASH_ADV_PERMANENT_INCOMPLETE',
+            "Cash Advance #{$claim->id} set to status='INCOMPLETE' and performance_penalty=1: receipt not uploaded by $due ({$claim->advancePurposeLabel()}, $period).");
     }
 
-    private function audit(object $row, string $action, string $details): void
+    private function openAdvances(): Builder
+    {
+        return Claim::query()->with('advance')->whereIn('claim_type', ['ADVANCE', 'CASH_ADV'])->where('status', 'APPROVED')->orderBy('id');
+    }
+
+    private function amount(Claim $claim): string
+    {
+        return ClaimService::money((string) $claim->amount) ?? '0.00';
+    }
+
+    private function audit(Claim $claim, string $action, string $details): void
     {
         $this->safely(fn () => DB::table('audit_logs')->insert([
-            'entity_type' => 'CLAIM', 'entity_id' => $row->id, 'action' => $action,
-            'user_id' => $row->user_id, 'performed_by' => 'SYSTEM', 'details' => $details,
+            'entity_type' => 'CLAIM', 'entity_id' => $claim->id, 'action' => $action,
+            'user_id' => $claim->user_id, 'performed_by' => 'SYSTEM', 'details' => $details,
         ]));
     }
 

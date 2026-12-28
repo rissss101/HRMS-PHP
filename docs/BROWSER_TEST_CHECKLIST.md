@@ -9,7 +9,7 @@ Rows were updated on 16 December 2026 for the new rules: payouts are Finance dep
 1. **Back up `hrms_db_laravel`** (phpMyAdmin → Export). Testing changes data, and simply opening the leave, claims, approvals or activity page can expire or convert old requests.
 2. `php.ini` already has `upload_max_filesize=25M`, `post_max_size=256M`, `max_file_uploads=100`, `memory_limit=512M` (set 16 December). Still to do: point `curl.cainfo` to a certificate bundle (needed for Google holidays and Gemini). Restart `php artisan serve` after any `php.ini` change.
 3. From `hrms-laravel/` run `php artisan cache:clear`, then `php artisan serve`, and open `http://localhost:8000`.
-4. `MAIL_MAILER=log`: no real e-mail is sent. "Check the mail log" means `hrms-laravel/storage/logs/laravel.log`.
+4. The local `.env` sends real e-mails, all of them to the one inbox in `MAIL_TO_ADDRESS` (since 23 December). "Check the mail log" means that inbox. With `MAIL_MAILER=log` instead, nothing is sent and the e-mails are in `hrms-laravel/storage/logs/laravel.log`.
 5. Allow location access in the browser. Open the browser console (F12) and report any red error.
 
 ## Accounts
@@ -26,6 +26,21 @@ Rows were updated on 16 December 2026 for the new rules: payouts are Finance dep
 
 The test accounts' password was printed when they were created. If you no longer have it, ask for a reset of those accounts. Use a second browser or a private window to keep two roles signed in.
 
+Since 26 December 2026, AH and SA see a QR code at their next sign-in. Scan it with Google Authenticator or Microsoft Authenticator (choose "Other account"). After that, each sign-in asks for the app's code. ST, SV, FN, HR and CEO are accounts from before and still sign in with the password only.
+
+## Module 1: Authenticator app (26 December 2026)
+
+Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which a phone cannot open. Scan with the phone.
+
+| # | Role | Steps | Expected | Result |
+| --- | --- | --- | --- | --- |
+| 1.1 | SA | Sign in at `/admin/login`; scan the QR code; enter the code | The console opens. The next sign-in asks for the code only | Pass (you, 26 Dec) |
+| 1.2 | New account, SA | Register with any `@glosev.com` address; SA approves it (12.5); open the link in the e-mail, scan, enter the code | "Account activated successfully. You may now log in." The e-mail came to your inbox and names the account | Pass (you, 26 Dec) |
+| 1.3 | New account | Sign in with password and code; sign out; sign in again at once with the same code | First time the onboarding page; second time "This code was already used…" until the app shows the next code | Signing in: pass (you, 26 Dec). The same code again: not yet checked by you |
+| 1.4 | New account | Open the e-mailed link again | "This activation link has expired or was already used…" | Not yet checked by you |
+| 1.5 | SA, new account | User Management → Reset authenticator; the user signs in | A new QR code after the password; the old entry in the app no longer works | Not yet checked by you |
+| 1.6 | ST | Sign in | Password only, no code | Not yet checked by you |
+
 ## Module 2: Notifications and e-mail
 
 | # | Role | Steps | Expected | Result |
@@ -39,7 +54,7 @@ The test accounts' password was printed when they were created. If you no longer
 
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
-| 3.1 | New account, SA | Register; SA approves it (12.5); take the code from the mail log, open the link in it, activate, sign in | Onboarding page opens | Pass |
+| 3.1 | New account, SA | Register, get approved, activate and sign in (1.2 and 1.3) | Onboarding page opens | Pass on 21 Dec with the e-mailed code; with the authenticator app: pass (you, 26 Dec) |
 | 3.2 | New account | Account number with 9 digits, then 17 | Refused; only 10–16 digits accepted | Pass |
 | 3.3 | New account | Complete with IC and CV files (PDF, over 2 MB) | "Welcome to Glosev HRMS! Your profile setup is complete." | Pass after the fix of 22 Dec (B95). Failed on 21 Dec: no message |
 | 3.4 | ST | Edit contact details | Saved and shown after reload | Pass |
@@ -52,12 +67,14 @@ The test accounts' password was printed when they were created. If you no longer
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
 | 4.1 | ST | Block location access, try to clock in (WFH) | Refused: "Location not detected: allow location access and try again to clock in." | Pass |
-| 4.2 | ST | Away from the office, clock in as Office | "Out of Office Range: You are …m away from Glosev Office (allowed radius: 50.0m)." | Pass (simulated GPS position) |
+| 4.2 | ST | Away from all three offices, clock in as Office | "Out of Office Range: You are …m away from Glosev Office (allowed radius: 50.0m)." The nearest office is named | Pass (simulated GPS position) |
 | 4.3 | ST | Inside the office, clock in as Office | Succeeds; `LATE` if after 09:15, else `PRESENT` | Pass (simulated GPS position). The address shows "Maps API Offline" (B98, B99) |
-| 4.4 | ST | Clock out | "Successfully clocked out. Total hours recorded." | Pass |
+| 4.4 | ST | Clock out (after an Office clock-in: at an office) | "Successfully clocked out. Total hours recorded." | Pass |
 | 4.5 | ST | "Request Correction" with time and reason | "Time correction request submitted for Superadmin review."; "Correction Pending" shown | Pass |
 | 4.6 | SV, AH, SA | SV: Team → Attendance shows "Awaiting Superadmin", no Approve button. AH: admin approvals show "Superadmin only". SA: approve it | Only SA can approve; record updated | Pass |
 | 4.7 | ST | "Export to PDF" and the map | PDF downloads; map loads | Pass after the fix of 22 Dec (B94): PDF downloads. Failed on 21 Dec: "PDF export library is still loading". The page has no map, only an address lookup (B98) |
+| 4.8 | ST | On a phone at PDN, then at Polisas: clock in as Office | Succeeds within 50 m (PDN) or 500 m (Polisas) | Not yet checked by you |
+| 4.9 | ST | After an Office clock-in, press Clock Out away from all three places, then inside one | Refused with "Out of Office Range…" naming the nearest place; then "Successfully clocked out" | Not yet checked by you |
 
 ## Module 5: Leave (balance rules are in module 19)
 
@@ -92,11 +109,16 @@ The test accounts' password was printed when they were created. If you no longer
 | 7.3 | ST | Meal, accommodation and medical claims | Each submits; accommodation needs a location | Pass |
 | 7.4 | ST | Claim dated over 3 months ago | "Claims cannot be made for expenses older than 3 months." | Pass |
 | 7.5 | ST | Medical claims above RM 300 in the year | Refused with the remaining balance | Pass |
-| 7.6 | ST | "Request Cash Advance" with a future date | Submitted | Pass |
-| 7.7 | ST, SV | SV approves it; on or after the use date ST uploads a receipt | `APPROVED`, then `PENDING_VERIFICATION` | Pass |
+| 7.6 | ST | "Request Cash Advance": choose Purchase, then Outstation, with a future date | The hint shows the receipt date: 2 days, then 2 weeks after the date of use; submitted | Not yet checked by you (changed 28 Dec) |
+| 7.7 | ST, SV, FN | SV approves it; FN transfers it (9.10); on or after the use date ST uploads one receipt with the actual amount used | The window says what happens with the difference; status goes to the approver again | Not yet checked by you (changed 28 Dec) |
 | 7.9 | ST | Meal claim without a receipt | Refused: "A receipt is required for this type of claim. …" | Pass after the fix of 22 Dec (B97): the message shows under the upload box. Failed on 21 Dec: nothing shown |
 | 7.10 | ST | Edit a pending Purchase claim: change an item, add one, remove one | Amount follows the items and cannot be typed | Pass |
 | 7.8 | ST | Edit a pending claim; export PDF | Saved; PDF downloads | Pass |
+| 7.11 | ST | One-way mileage claim, "Add Stop" twice, choose four places | Three legs, each with km and RM; the total is their sum | Not yet checked by you |
+| 7.12 | ST | On 7.11 press "Round Trip", then "One-Way Trip" | Stops disappear and only two points count; then they come back | Not yet checked by you |
+| 7.13 | ST | Scroll the claim page after clicking the trip buttons and an address field | The top bar covers both | Not yet checked by you |
+| 7.14 | SV | Open the details of 7.11 on Approvals | Every point, its distance and the route on the map | Not yet checked by you |
+| 7.15 | SV | Refuse the receipt of an advance | It goes back to ST, who can upload again; the deadline starts again | Not yet checked by you |
 
 ## Module 8: Approvals
 
@@ -110,11 +132,12 @@ The test accounts' password was printed when they were created. If you no longer
 | 8.6 | SA | Amend an approved leave without a reason, then with one | Refused, then saved; day count excludes weekends and holidays | Pass |
 | 8.7 | AH | Amend an approved claim and activity | Saved (activity "Amend" shows for SA only) | Pass |
 | 8.8 | AH, SA | Approve a statutory change (AH) and a bank change (SA) | Profile updates. AH gets 403 on bank (known B48) | Pass. HR Admin still sees the bank buttons and gets a 403 page (B48) |
-| 8.9 | SA | Approve and reject attendance amendments | Listed under Approved / Rejected | Pass |
+| 8.9 | SA | Approve and reject attendance amendments | Listed under Approved / Rejected. A missed clock-out with a clock-in after 09:15 becomes `LATE`, not `PRESENT` (since 26 Dec) | Pass; the `LATE` part not yet checked by you |
 | 8.12 | SA, AH | Open Audit & Amendments (SA) or Executive Approvals (AH); approve or amend something; pick a tab, then a status | The address stays `/admin/audit-amendments` (SA) or `/admin/approvals` (AH), never with `?category=`, `?status=` or a message; the message still shows; the tab is kept | Pass on 22 Dec (preview copy) |
 | 8.13 | CEO, AH | A staff member with no supervisor applies for leave; open /approvals as the CEO, then Executive Approvals as the HR Admin | The CEO sees it and can decide it; the HR Admin does not see it (only the CEO's own requests) | Not yet checked by you (checked on a preview copy) |
 | 8.10 | SV, CEO | SV applies for leave and tries to approve it; then the CEO approves it (SV reports to the CEO) | "You cannot approve or reject your own application."; the CEO's approval works | Pass |
 | 8.11 | CEO | Open `/approvals` | Direct reports' requests are listed and can be decided | Pass |
+| 8.14 | AH or SA | Amend an approved leave, then an approved claim, of ST | SV and ST each get an e-mail with the old and new values and the reason; SA and AH get their security log | Not yet checked by you |
 
 ## Module 9: Finance payouts
 
@@ -129,6 +152,11 @@ The test accounts' password was printed when they were created. If you no longer
 | 9.7 | FN | Select a claim, "Block Payment", leave the remark empty, then type one and confirm | Empty remark refused; then "Payment blocked for 1 claim (RM …)", the claim leaves the list and shows under "Blocked Payments" with the remark | Not yet checked by you |
 | 9.8 | ST (the claim's owner) | Open Claims after 9.7; open Details; check notifications and e-mail | "Payment Blocked" badge with the remark; Details shows it; notice "Claim Payment Blocked" and an e-mail with the remark | Not yet checked by you |
 | 9.9 | FN | Look for the blocked claim in the payout list | Not listed and cannot be paid: blocking is final | Not yet checked by you |
+| 9.10 | FN | Pay an approved cash advance ("advance to transfer") with a slip | It leaves the list; ST can upload the receipt from the use date | Not yet checked by you |
+| 9.11 | FN | Advance RM 500, used RM 420, receipt approved; ST has no other claims | "−RM 80.00, owes the company"; always ticked; "Process Payout" and "Block Payment" are off | Not yet checked by you |
+| 9.12 | FN | "Record Repayment" on 9.11 with a proof | The debt closes; history says "repayment received" | Not yet checked by you |
+| 9.13 | FN | The same debt plus an approved claim of RM 100 | Total RM 20.00; one payout closes both | Not yet checked by you |
+| 9.14 | FN | Advance RM 100, used RM 120.50, receipt approved | A line of RM 20.50, "difference to pay" | Not yet checked by you |
 
 ## Module 10: Dashboard
 
@@ -137,6 +165,7 @@ The test accounts' password was printed when they were created. If you no longer
 | 10.1 | ST | Open `/dashboard` | Greeting, Staff ID, AL (with "18 + X carried"), MC, EL, today's status | Pass |
 | 10.2 | SV | Open the dashboard | Supervisor Overview with company-wide pending counts | Pass |
 | 10.3 | ST | "AI Personal Performance Review" | A review appears (local analysis if Gemini is not set up) | Pass |
+| 10.4 | ST | "Late Attendance" box; compare it with the Attendance page for this year, all months | The time after 9:00 AM of all late days of this year added up, and the number of late days. "0 hrs" and "No late days" when there are none | Not yet checked by you |
 
 ## Module 11: Team
 
@@ -146,6 +175,11 @@ The test accounts' password was printed when they were created. If you no longer
 | 11.2 | CEO | Open `/team` | All staff except CEO and admin roles | Pass |
 | 11.3 | SV | "View Details", "Export PDF Report", "Analyze Employee" | Dialog, PDF and review work | Pass |
 | 11.4 | ST | Open `/team` | Access denied | Pass |
+| 11.5 | SV | Team → Team Ranking: Claim, then Month, Quarter and Year | One bar per direct report, highest first, ranks 1 to the last, total RM | Not yet checked by you |
+| 11.6 | SV | Click a bar | That person's claims below the chart; the total equals the bar | Not yet checked by you |
+| 11.7 | SV | Type "Leave" | Each bar split by colour: AL, EL, UL, MC (and Hajj); the table has a total per type | Not yet checked by you |
+| 11.8 | SV | Type "Attendance (Late)", then "Rank by: Total late days" | Late time and late days both shown; the order follows the choice | Not yet checked by you |
+| 11.9 | CEO | Team → Team Ranking | All staff, with their department | Not yet checked by you |
 
 ## Module 12: Admin console
 
@@ -155,9 +189,13 @@ The test accounts' password was printed when they were created. If you no longer
 | 12.2 | SA | Deactivate a test employee; try to sign in as them; Activate | Sign-in refused, then works | Pass |
 | 12.3 | SA | User Management → Reporting Structure → Change: change a test employee's role (then change it back) | Saved; a new Supervisor gets the department's staff under them | Not yet checked by you (B100 fixed 22 Dec; checked on a preview copy) |
 | 12.4 | AH | Try to deactivate someone | No button, or refused (403) | Pass |
-| 12.5 | SA | Sidebar "Activations" (`/admin/activations`), press Approve on a new registration | It moves from "Waiting for your approval" to "Approved, not activated yet"; the code is in the mail log | Pass on 21 Dec; page new 22 Dec, checked on made-up data only |
+| 12.5 | SA | Sidebar "Activations" (`/admin/activations`), press Approve on a new registration | It moves from "Waiting for your approval" to "Approved, not activated yet"; the activation link is e-mailed (until 26 Dec: a code) | Pass on 21 Dec; page new 22 Dec, checked on made-up data only |
 | 12.7 | SA, AH | User Management → Reporting Structure. SA: put someone with waiting requests under another supervisor, then back to nobody; try to pick someone who reports to them | The dialog says where the waiting requests go; they move there; people below them are not offered. AH: no Change button | Not yet checked by you (checked on a preview copy) |
 | 12.6 | New account | Before the approval, try to sign in | "Invalid credentials or disabled account" | Pass |
+| 12.8 | SA, AH | Sign in; press the name at the bottom of the menu; under Notification Email save your address with the code of the app | A yellow bar on every admin page until it is saved; then "Notifications on" and an e-mail to the address | Not yet checked by you |
+| 12.9 | SA, AH | Use the same address for both accounts, then deactivate and activate a test employee as SA | Two e-mails each time: `[Superadmin] …` and `[HR Admin] …`, with different text | Not yet checked by you |
+| 12.10 | SA | My Profile → Notification Email: change the address with a wrong code, then with the right one | "Invalid code…", nothing changed; then saved, and the old address is told | Not yet checked by you |
+| 12.11 | AH | My Profile → Reset Password; then Authenticator Setting → "Move to a New Phone"; sign out and in | The old password and the old phone no longer work | Not yet checked by you |
 
 ## Module 13: Payroll
 
@@ -168,7 +206,7 @@ The test accounts' password was printed when they were created. If you no longer
 | 13.3 | SA | Open the upload page | Read only | Pass |
 | 13.4 | ST | My Payslips, choose year, open the file | Own payslips and EA forms only | Pass |
 | 13.5 | ST, SV, HR | Open another employee's payslip address; open `/UploadPayslips` | 403; back to the dashboard with a message | Pass |
-| 13.6 | SV, CEO | "Performance Summary" in the sidebar | SV sees direct reports only, CEO everyone | Pass |
+| 13.6 | SV, CEO | Look for "Performance Summary" in the sidebar; open `/admin/performance` | No link; back to the dashboard with "Access denied. HR Admin or Superadmin required." | Not yet checked by you (changed 28 Dec) |
 
 ## Module 14: HR directory and documents
 
@@ -193,7 +231,7 @@ The test accounts' password was printed when they were created. If you no longer
 | 16.1 | `php artisan schedule:list` | Four jobs: medical checks hourly; reminders, balance maintenance 08:00; cash advance 08:15 | Pass |
 | 16.2 | With an MC request over 48 hours old and no slip, run `php artisan hrms:medical-leave-checks` | Converted to Annual Leave (or Unpaid Leave); notified | Pass |
 | 16.3 | Run it again | Nothing happens twice | Pass |
-| 16.4 | Run `php artisan hrms:leave-reminders`, then `php artisan hrms:cash-advance-checks` | No errors; reminders in the mail log where due | Pass |
+| 16.4 | Run `php artisan hrms:leave-reminders`, then `php artisan hrms:cash-advance-checks` | No errors; reminders in the mail log where due. Since 28 Dec an advance without a receipt is flagged once, the day after its deadline | Pass before the change of 28 Dec |
 
 ## Module 17: History reports
 

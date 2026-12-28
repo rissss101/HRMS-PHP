@@ -27,7 +27,7 @@ class LeaveBalanceService
 
     private const CARRY_FORWARD_ACTION = 'LEAVE_CARRY_FORWARD';
     private const COUNTED = "('APPROVED','COMPLETED','PENDING_CANCELLATION')";
-    private const LABELS = ['AL' => 'Annual Leave', 'MC' => 'Medical Leave', 'EL' => 'Emergency Leave', 'UL' => 'Unpaid Leave', 'HL' => 'Hajj Leave'];
+    public const LABELS = ['AL' => 'Annual Leave', 'MC' => 'Medical Leave', 'EL' => 'Emergency Leave', 'UL' => 'Unpaid Leave', 'HL' => 'Hajj Leave'];
 
     public function normalize(?string $type): string
     {

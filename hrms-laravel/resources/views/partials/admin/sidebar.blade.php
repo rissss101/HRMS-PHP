@@ -98,11 +98,17 @@
     <!-- Signed-in admin and sign out -->
     <div class="p-3 border-t border-gray-200 shrink-0">
         <div class="flex items-center gap-3 px-2 py-2">
-            <div class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold flex-shrink-0">{{ $initials }}</div>
-            <div class="min-w-0 flex-1">
-                <p class="text-sm font-semibold text-gray-900 truncate">{{ $adminUsername }}</p>
-                <p class="text-xs text-gray-500 truncate">{{ $adminRole }}</p>
-            </div>
+            {{-- The name opens My Profile (new on request, 28 Dec 2026). --}}
+            <a href="{{ route('admin.profile') }}" id="nav-my-profile" title="My Profile" @if ($activePage === 'profile') aria-current="page" @endif
+               class="group min-w-0 flex-1 flex items-center gap-3 -m-1 p-1 rounded-lg no-underline transition-colors {{ $activePage === 'profile' ? 'bg-red-50' : 'hover:bg-gray-100' }}">
+                <span class="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-bold flex-shrink-0">{{ $initials }}</span>
+                <span class="min-w-0 flex-1">
+                    <span class="block text-sm font-semibold text-gray-900 truncate">{{ $adminUsername }}</span>
+                    <span class="block text-xs text-gray-500 truncate">{{ $adminRole }}</span>
+                    <span class="block text-xs font-medium text-primary group-hover:underline">My Profile</span>
+                </span>
+            </a>
+
             <form method="POST" action="{{ route('admin.logout') }}" class="m-0">
                 @csrf
                 <button type="submit" id="adminLogoutBtn" title="Sign Out" aria-label="Sign Out"

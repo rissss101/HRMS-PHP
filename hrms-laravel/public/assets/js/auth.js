@@ -12,10 +12,11 @@
  *  6. Submission guard           — Disable submit buttons to prevent duplicate POSTs.
  *
  * Dependencies:
- *  - DOM elements with IDs: loginCard, registerCard, forgotCard, activateCard,
- *    rightPanel, toast, loginForm, registerForm, forgotForm, activateForm,
+ *  - DOM elements with IDs: loginCard, registerCard, forgotCard, authenticatorCard,
+ *    rightPanel, toast, loginForm, registerForm, forgotForm, authenticatorForm,
  *    regEmail, emailHelperText, regPassword,
- *    pwChecklist, pwCheck-length, pwCheck-number, pwCheck-special, pwCheck-notCommon.
+ *    pwChecklist, pwCheck-length, pwCheck-uppercase, pwCheck-lowercase,
+ *    pwCheck-number, pwCheck-special, pwCheck-notCommon.
  *  - CSS classes: .auth-card (style.css), .pw-check-valid, .pw-check-invalid (style.css).
  *  - Data attribute on <body>: data-initial-card (written by auth.jsp scriptlet).
  */
@@ -27,7 +28,7 @@
  * ------------------------------------------------------------------ */
 
 /** All card element IDs managed by this SPA. Add new ones here if needed. */
-const CARD_IDS = ['loginCard', 'registerCard', 'forgotCard', 'activateCard'];
+const CARD_IDS = ['loginCard', 'registerCard', 'forgotCard', 'authenticatorCard', 'resetCard'];
 
 /**
  * Common/weak passwords blocked on the client side.
@@ -147,30 +148,37 @@ function hasAllowedDomain(email) {
      * .pw-check-invalid based on the current field value.
      * --------------------------------------------------------------- */
     const regPasswordInput = document.getElementById('regPassword');
-    const pwChecklist      = document.getElementById('pwChecklist');
 
     /**
-     * Password rule definitions.
-     * Each entry has:
-     *   el   — the DOM element reference (wired below)
-     *   test — function(string) → boolean
+     * Wires one password field to its checklist. Used by the register card
+     * (ids pwChecklist / pwCheck-*) and the reset card (resetPwChecklist /
+     * resetPwCheck-*). Adds _allPwChecksPassed() and _forceShowChecklist()
+     * to the input for the submit handlers below.
      */
-    const pwChecks = {
-        length:    { el: null, test: function (pw) { return pw.length >= 8; } },
-        uppercase: { el: null, test: function (pw) { return /[A-Z]/.test(pw); } },
-        lowercase: { el: null, test: function (pw) { return /[a-z]/.test(pw); } },
-        number:    { el: null, test: function (pw) { return /[0-9]/.test(pw); } },
-        special:   { el: null, test: function (pw) { return /[!@#$%^&*()\-_=+\[\]{};':",.<>/?\\|`~]/.test(pw); } },
-        notCommon: { el: null, test: function (pw) { return !COMMON_PASSWORDS.has(pw.toLowerCase()); } }
-    };
+    function setupPwChecklist(passwordInput, pwChecklist, idPrefix) {
+        if (!passwordInput || !pwChecklist) return;
 
-    if (regPasswordInput && pwChecklist) {
-        pwChecks.length.el    = document.getElementById('pwCheck-length');
-        pwChecks.uppercase.el = document.getElementById('pwCheck-uppercase');
-        pwChecks.lowercase.el = document.getElementById('pwCheck-lowercase');
-        pwChecks.number.el    = document.getElementById('pwCheck-number');
-        pwChecks.special.el   = document.getElementById('pwCheck-special');
-        pwChecks.notCommon.el = document.getElementById('pwCheck-notCommon');
+        /**
+         * Password rule definitions.
+         * Each entry has:
+         *   el   — the DOM element reference (wired below)
+         *   test — function(string) → boolean
+         */
+        const pwChecks = {
+            length:    { el: null, test: function (pw) { return pw.length >= 14; } },
+            uppercase: { el: null, test: function (pw) { return /[A-Z]/.test(pw); } },
+            lowercase: { el: null, test: function (pw) { return /[a-z]/.test(pw); } },
+            number:    { el: null, test: function (pw) { return (pw.match(/[0-9]/g) || []).length >= 2; } },
+            special:   { el: null, test: function (pw) { return (pw.match(/[!@#$%^&*()\-_=+\[\]{};':",.<>/?\\|`~]/g) || []).length >= 2; } },
+            notCommon: { el: null, test: function (pw) { return !COMMON_PASSWORDS.has(pw.toLowerCase()); } }
+        };
+
+        pwChecks.length.el    = document.getElementById(idPrefix + 'length');
+        pwChecks.uppercase.el = document.getElementById(idPrefix + 'uppercase');
+        pwChecks.lowercase.el = document.getElementById(idPrefix + 'lowercase');
+        pwChecks.number.el    = document.getElementById(idPrefix + 'number');
+        pwChecks.special.el   = document.getElementById(idPrefix + 'special');
+        pwChecks.notCommon.el = document.getElementById(idPrefix + 'notCommon');
 
         /**
          * Runs all checks against pw and updates each checklist row.
@@ -198,20 +206,25 @@ function hasAllowedDomain(email) {
             });
         }
 
-        regPasswordInput.addEventListener('input', function () {
+        passwordInput.addEventListener('input', function () {
             updatePwChecklist(this.value);
         });
 
         // Expose for use in the form submit handler below.
-        regPasswordInput._allPwChecksPassed = function () {
+        passwordInput._allPwChecksPassed = function () {
             return Object.values(pwChecks).every(function (c) {
-                return c.test(regPasswordInput.value);
+                return c.test(passwordInput.value);
             });
         };
-        regPasswordInput._forceShowChecklist = function () {
-            updatePwChecklist(regPasswordInput.value);
+        passwordInput._forceShowChecklist = function () {
+            updatePwChecklist(passwordInput.value);
         };
     }
+
+    setupPwChecklist(regPasswordInput, document.getElementById('pwChecklist'), 'pwCheck-');
+
+    const resetPasswordInput = document.getElementById('resetPassword');
+    setupPwChecklist(resetPasswordInput, document.getElementById('resetPwChecklist'), 'resetPwCheck-');
 
 
     /* ---------------------------------------------------------------
@@ -293,12 +306,48 @@ function hasAllowedDomain(email) {
 
 
     /* ---------------------------------------------------------------
+     * 4b. CLIENT-SIDE FORM VALIDATION — Reset password (new card):
+     *     the passwords must match and pass the register rules.
+     *     The server checks both again.
+     * --------------------------------------------------------------- */
+    const resetForm = document.getElementById('resetForm');
+
+    if (resetForm && resetPasswordInput) {
+        resetForm.addEventListener('submit', function (e) {
+            let isValid = true;
+
+            const confirmInput = document.getElementById('resetConfirmPassword');
+            const matchHelper  = document.getElementById('resetPwMatchHelperText');
+            if (confirmInput) {
+                const matches = resetPasswordInput.value === confirmInput.value;
+                if (!matches) isValid = false;
+                confirmInput.classList.toggle('border-error', !matches);
+                confirmInput.classList.toggle('border-outline-variant', matches);
+                if (matchHelper) matchHelper.classList.toggle('hidden', matches);
+            }
+
+            if (typeof resetPasswordInput._allPwChecksPassed === 'function' &&
+                !resetPasswordInput._allPwChecksPassed()) {
+                isValid = false;
+                resetPasswordInput._forceShowChecklist();
+                resetPasswordInput.focus();
+            }
+
+            if (!isValid) {
+                e.preventDefault();
+                e.stopImmediatePropagation(); // Prevents submission guard from disabling the button
+            }
+        });
+    }
+
+
+    /* ---------------------------------------------------------------
      * 5. SUBMISSION GUARD — Disable submit button to prevent double-POST
      *
      * Checks e.defaultPrevented first so a failed validation does not
      * accidentally lock the button.
      * --------------------------------------------------------------- */
-    ['loginForm', 'registerForm', 'forgotForm', 'activateForm'].forEach(function (formId) {
+    ['loginForm', 'registerForm', 'forgotForm', 'authenticatorForm', 'resetForm'].forEach(function (formId) {
         const form = document.getElementById(formId);
         if (!form) return;
 

@@ -252,8 +252,20 @@
         return h.section('Claim Items', inner);
     }
 
+    /** New (28 Dec 2026): the points and legs of a one-way trip with stops; null for every other trip. */
+    function tripStops(tripBreakdown) {
+        if (!has(tripBreakdown)) return null;
+        try {
+            var b = JSON.parse(tripBreakdown);
+            return b && Array.isArray(b.points) && Array.isArray(b.legs) && b.points.length > 2 ? b : null;
+        } catch (e) { return null; }
+    }
+
+    function pointName(i) { return String.fromCharCode(65 + i); }
+
     function mileageSection(d) {
         var isRT = d.tripType === 'ROUND_TRIP';
+        var stops = isRT ? null : tripStops(d.tripBreakdown);
         var tolls = d.tolls || [];
         var distanceCell = (isRT
             ? '<div class="flex items-center gap-2"><span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-100 text-indigo-800">Round Trip</span>' +
@@ -263,11 +275,23 @@
         var html = '<div class="grid grid-cols-1 md:grid-cols-2 gap-4 bg-gray-50 p-3 rounded-lg border border-gray-200">' +
             '<div class="break-words"><span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Origin (Point A)</span>' +
                 '<span class="origin-text-class text-sm font-semibold text-gray-900 block break-words">' + esc(d.origin) + '</span></div>' +
-            '<div class="break-words"><span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Destination (Point B)</span>' +
+            '<div class="break-words"><span class="text-xs font-semibold text-gray-500 uppercase block mb-1">Destination (Point ' + (stops ? pointName(stops.points.length - 1) : 'B') + ')</span>' +
                 '<span class="dest-text-class text-sm font-semibold text-gray-900 block break-words">' + esc(d.destination) + '</span></div>' +
             '<div class="col-span-1 md:col-span-2 pt-2 border-t border-gray-200 flex justify-between items-center">' +
                 '<span class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Calculated Distance</span>' + distanceCell +
             '</div></div>';
+
+        // One-way trip with stops: every point, with the distance and fare of each leg
+        if (stops) {
+            html += '<div class="trip-legs ' + K.card + '"><span class="text-xs font-semibold text-gray-500 uppercase block mb-2">' +
+                    stops.points.length + ' Points, ' + stops.legs.length + ' Legs</span><div class="space-y-2">' +
+                stops.legs.map(function (l, i) {
+                    return '<div class="flex justify-between items-start gap-3"><span class="min-w-0 break-words text-gray-800"><strong>' +
+                        pointName(i) + ' &rarr; ' + pointName(i + 1) + '</strong> &nbsp;' + esc(l.origin) + ' &rarr; ' + esc(l.destination) + '</span>' +
+                        '<span class="shrink-0 text-right font-bold text-gray-900">' + esc(l.distanceKm) + ' km' +
+                        '<span class="block text-xs font-normal text-gray-500">' + money(l.amount) + '</span></span></div>';
+                }).join('') + '</div></div>';
+        }
 
         // Round trip: the two legs, when the breakdown is stored
         if (isRT && has(d.tripBreakdown)) {
@@ -315,10 +339,29 @@
                '<span class="font-bold text-gray-900">' + valueText + '</span></div>';
     };
 
+    /** New (28 Dec 2026): what the advance is for, whether it was transferred, and what was really spent. */
+    function advanceSection(d) {
+        var html = '';
+        if (has(d.purpose) || has(d.receiptDue)) {
+            html += h.pair(has(d.purpose) ? h.field('Purpose', d.purpose) : '<div></div>',
+                           has(d.receiptDue) ? h.field('Receipt Due By', d.receiptDue) : '<div></div>');
+        }
+        if (d.awaitingTransfer) html += h.notice('Finance has not transferred this cash advance yet.');
+        if (has(d.actualAmount)) {
+            var diff = Math.round((parseFloat(d.actualAmount) || 0) * 100) - Math.round((parseFloat(d.amount) || 0) * 100);
+            html += h.pair(h.field('Actual Amount Used', money(d.actualAmount), { bold: true }),
+                h.field(diff === 0 ? 'Difference' : diff > 0 ? 'Company Owes Staff Member' : 'Staff Member Owes Company',
+                    diff === 0 ? 'None' : money(Math.abs(diff) / 100), { bold: true, primary: diff < 0 }));
+        }
+        if (has(d.advanceReceipt)) html += h.attachment('Transfer Slip of the Advance', String(d.advanceReceipt).trim(), 'View Transfer Slip');
+        return html;
+    }
+
     /**
      * Body for any claim. d = {employee, employeeSub, conflicts[], type, typeLabel, amount, date, dateLabel,
      *   remarks, status, location, receipt, payoutReceipt, origin, destination, distance, tripType, tripBreakdown,
      *   tolls[{name,amount}], items[{category,description,amount}], approvedAt, escalation,
+     *   purpose, receiptDue, actualAmount, awaitingTransfer, advanceReceipt (cash advance, new 28 Dec 2026),
      *   amendedAt, amendedReason, blockedAt, blockedReason, uploadsBase, map}
      * Order follows the Approval page: employee, date + amount, remarks, items / mileage, receipt.
      */
@@ -349,8 +392,9 @@
         if (isAdvance && (has(d.approvedAt) || Number(d.escalation) > 0)) {
             html += h.pair(
                 has(d.approvedAt) ? h.field('Approved On', d.approvedAt) : '<div></div>',
-                Number(d.escalation) > 0 ? h.field('Receipt Warnings', d.escalation + ' / 3', { bold: true }) : '<div></div>');
+                Number(d.escalation) > 0 ? h.field('Receipt', Number(d.escalation) >= 3 ? 'Flagged: not uploaded in time' : 'Overdue', { bold: true }) : '<div></div>');
         }
+        if (isAdvance) html += advanceSection(d);
         if (has(d.location)) html += h.field('Location', d.location);
 
         html += h.remarks('Remarks / Reason', d.remarks, 'No remarks provided.');
@@ -370,9 +414,9 @@
                 '<div class="flex items-center justify-between">' +
                     '<span class="text-[11px] font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">' +
                         icon('check_circle', 16) + ' Payout Information</span>' +
-                    '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Disbursed</span>' +
+                    '<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">' + (isAdvance && has(d.actualAmount) ? 'Settled' : 'Disbursed') + '</span>' +
                 '</div>' +
-                '<p class="text-xs text-emerald-900">Payment has been processed by Finance.</p>';
+                '<p class="text-xs text-emerald-900">' + (isAdvance && has(d.actualAmount) ? 'This cash advance is fully settled.' : 'Payment has been processed by Finance.') + '</p>';
             if (has(d.payoutReceipt)) {
                 html += '<div class="pt-1"><a href="' + esc(String(d.payoutReceipt).trim()) + '" target="_blank" ' +
                         'class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors w-full sm:w-auto">' +
@@ -509,7 +553,8 @@
 
     // ── Route map preview (mileage claims; needs the Google Maps JS API on the page) ──
     // Same behaviour as the Approval page's route preview, shared so other pages need not copy it.
-    async function renderRoute(origin, destination, container) {
+    // tripBreakdown (new, 28 Dec 2026): a one-way trip with stops is drawn through all its points.
+    async function renderRoute(origin, destination, container, tripBreakdown) {
         if (!container) return;
         container.innerHTML = '';
 
@@ -528,10 +573,19 @@
                 zoom: 7, center: { lat: 3.1390, lng: 101.6869 },
                 mapTypeControl: false, streetViewControl: false, fullscreenControl: true
             });
-            var result = await routesLib.Route.computeRoutes({
+            var stops = tripStops(tripBreakdown);
+            var request = {
                 origin: String(origin).trim(), destination: String(destination).trim(),
                 travelMode: 'DRIVING', fields: ['distanceMeters', 'path']
-            });
+            };
+            if (stops) {
+                var place = function (p) { return p.lat != null && p.lng != null ? { lat: Number(p.lat), lng: Number(p.lng) } : String(p.name).trim(); };
+                request.origin = place(stops.points[0]);
+                request.destination = place(stops.points[stops.points.length - 1]);
+                request.intermediates = stops.points.slice(1, -1).map(function (p) { return { location: place(p) }; });
+                request.fields.push('viewport');
+            }
+            var result = await routesLib.Route.computeRoutes(request);
             if (result.routes && result.routes.length > 0) {
                 var route = result.routes[0];
                 if (typeof route.createPolyline === 'function') {

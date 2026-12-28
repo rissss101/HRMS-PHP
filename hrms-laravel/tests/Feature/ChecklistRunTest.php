@@ -197,8 +197,11 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->assertSame('DISABLED', $user->account_status);
             $this->asAdmin($this->sa)->post(route('admin.users.approve'), ['userId' => (string) $user->id])->assertRedirectContains('success=');
             $this->app['auth']->forgetGuards();
-            $this->post('/auth/activate', ['email' => $email, 'code' => $user->fresh()->activation_code])->assertSessionHas('message');
-            $this->post('/auth/login', ['email' => $email, 'password' => self::PASSWORD])->assertRedirect(route('onboarding.show'));
+            $link = $this->activationLink($user);
+            $key = $this->scan($this->get($link));
+            $this->post($link, ['code' => $this->appCode($key)])->assertSessionHas('message');
+            $this->post('/auth/login', ['email' => $email, 'password' => self::PASSWORD])->assertRedirect(route('auth.authenticator'));
+            $this->post('/auth/authenticator', ['code' => $this->appCode($key, 1)])->assertRedirect(route('onboarding.show'));
         });
         $this->row('3.2', function () use ($email, $form) {
             $user = User::where('email', $email)->firstOrFail();
@@ -264,7 +267,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             return "status $status";
         });
         $this->row('4.4', function () {
-            $this->as($this->st)->post('/attendance/clock-out', [])->assertSessionHas('success', 'Successfully clocked out. Total hours recorded.');
+            $this->as($this->st)->post('/attendance/clock-out', ['lat' => '3.1106256', 'lng' => '101.6656965'])->assertSessionHas('success', 'Successfully clocked out. Total hours recorded.');
         });
         $past = today()->subDays(3)->toDateString();
         $log = DB::table('attendance_logs')->insertGetId(['user_id' => $this->st->id, 'attendance_date' => '2029-12-03',
@@ -401,7 +404,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->assertStringStartsWith('Annual medical claim limit of RM300 exceeded.', (string) session('error'));
         });
         $this->row('7.6', function () {
-            $this->as($this->st)->post('/claims', ['claimType' => 'CASH_ADV', 'amount' => '300', 'remarks' => 'Trip', 'proposedDate' => today()->addDays(5)->format('Y-m-d')])
+            $this->as($this->st)->post('/claims', ['claimType' => 'CASH_ADV', 'amount' => '300', 'remarks' => 'Trip', 'advancePurpose' => 'PURCHASE', 'proposedDate' => today()->addDays(5)->format('Y-m-d')])
                 ->assertSessionHas('message');
         });
         $this->row('7.7', function () {
@@ -409,7 +412,10 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->as($this->sv)->post(route('approvals.approve'), ['type' => 'claim', 'requestId' => (string) $id])->assertRedirectContains('success=true');
             $this->assertSame('APPROVED', DB::table('claims')->where('id', $id)->value('status'));
             DB::table('claims')->where('id', $id)->update(['proposed_date' => today()->format('Y-m-d')]);
-            $this->as($this->st)->post('/documents/upload', ['id' => (string) $id, 'type' => 'CASH_ADV', 'documentFile' => $this->pdf('receipt.pdf')]);
+            $send = ['id' => (string) $id, 'type' => 'CASH_ADV', 'documentFile' => $this->pdf('receipt.pdf'), 'actualAmount' => '300'];
+            $this->as($this->st)->post('/documents/upload', $send)->assertSessionHas('error'); // Finance transfers it first
+            DB::table('cash_advance_settlements')->where('claim_id', $id)->update(['paid_at' => now()]);
+            $this->as($this->st)->post('/documents/upload', $send);
             $this->assertSame('PENDING_VERIFICATION', DB::table('claims')->where('id', $id)->value('status'));
         });
         $this->row('7.8', function () use ($today) {

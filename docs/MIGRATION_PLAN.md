@@ -128,11 +128,11 @@ The number is the recommended conversion order.
 | 4 | Attendance | Converted | Not yet tested by you. See [Module 4 result](#module-4-result) |
 | 5 | Leave | Converted | Not yet tested by you. See [Module 5 result](#module-5-result) |
 | 6 | Staff Activity Monitoring | Converted | Not yet tested by you. See [Module 6 result](#module-6-result) |
-| 7 | Claims & Cash Advance | Converted | Not yet tested by you. See [Module 7 result](#module-7-result) |
+| 7 | Claims & Cash Advance | Converted, changed 28 Dec 2026 | Not yet tested by you. See [Module 7 result](#module-7-result) and "Claims: mileage stops and settled cash advances" |
 | 8 | Approvals | converted (8a + 8b) | 8a = staff approval hub ([Module 8a result](#module-8a-result)). 8b = admin approvals page, `AdminApprovalsController` ([Module 8b result](#module-8b-result)). Not yet tested by you in a browser |
 | 9 | Finance Payouts | Converted | Not yet tested by you in a browser. See [Module 9 result](#module-9-result) |
 | 10 | Dashboard | Converted | Reads from most modules |
-| 11 | Team | Converted | |
+| 11 | Team | Converted, changed 28 Dec 2026 | New chart "Team Ranking", not yet tested by you |
 | 12 | Admin Console | Converted | Admin dashboard and user management |
 | 13 | Payroll | Converted | Tests pass; pages not checked in a browser |
 | 14 | HR Directory & Documents | Converted | Tests pass; not checked in a browser. Uses `barryvdh/laravel-dompdf` |
@@ -164,7 +164,8 @@ Conventions for all modules:
 | | GET `action=logout` | `AuthController@logout` | `logout` |
 | | POST `action=login` | `AuthController@login` | `auth.login` |
 | | POST `action=register` | `AuthController@register` | `auth.register` |
-| | POST `action=activate` | `AuthController@activate` | `auth.activate` |
+| | POST `action=activate` | `AuthController@showActivate/activate` (since 26 Dec 2026 a page behind an e-mailed link, see "Authenticator app") | `auth.activate`, `auth.activate.confirm` |
+| none (new) | the authenticator code, second step of both logins | `AuthController@showAuthenticator/confirmAuthenticator`, `Admin\AuthController@showAuthenticator/confirmAuthenticator` | `auth.authenticator`, `admin.authenticator` (+ `.confirm`) |
 | `admin/AdminAuthController` | GET page / `action=logout`; POST login | `Admin\AuthController@show/logout/login` | `admin.login`, `admin.logout` |
 | `FileServlet` | `/uploads/*`, `/Upload/*`, `/Employees/*`, `/Media/*`, `/Payout/*` and case/prefix variants | `FileController@show` | `files.show` |
 | `index.jsp` (welcome file) | `/` → `/calendar` | closure redirect | `home` |
@@ -180,7 +181,7 @@ Conventions for all modules:
 
 | JSP | Rendered by | Blade view |
 | --- | --- | --- |
-| `auth.jsp` (login, register, activate, "forgot" panel) | direct, `auth/auth.jsp`, `auth/login.jsp`, `login.jsp` forward to it | `auth/index` |
+| `auth.jsp` (login, register, activate, "forgot" panel) | direct, `auth/auth.jsp`, `auth/login.jsp`, `login.jsp` forward to it | `auth/index` (forgot password made to work on 23 Dec 2026, see "Forgot password"; the activate form became the authenticator form on 26 Dec 2026, see "Authenticator app") |
 | `admin/login.jsp` | `AdminAuthController` | `admin/login` |
 | `components/navbar.jsp`, `components/sidebar.jsp` (`includes/*` wrap them) | included | `layouts/app`, `partials/navbar`, `partials/sidebar` |
 | `admin/components/navbar.jsp`, `sidebar.jsp` | included | `layouts/admin`, `partials/admin/*` |
@@ -195,9 +196,9 @@ Conventions for all modules:
 - Registration: passwords must match; role must be 1 or 2 ("Invalid role selection. Please choose Staff or Supervisor.", `controller/AuthController.java:196`).
 - Email domain: allow only `config('hrms.allowed_email_domains')` (from `ALLOWED_EMAIL_DOMAINS`), matching the whole domain, case-insensitive. Build the error message from the list. This replaces the Java check that rejects every address (`AuthController.java:173-174`, B1). Login does not check the domain, so the existing `@gmail.com` users still sign in.
 - The browser also restricts it: `assets/js/auth.js:244,262` accepts only `@gmail.com`, and `auth.jsp` says "@gmail.com" in placeholders and help text (B18). Pass the configured domains to the page and use them in all three places. This is one of the few edits to the copied JS.
-- Password: at least 8 characters with upper, lower, digit and special character, and not in the blacklist (`password`, `password1`, `password12`, `password123`, `admin`, `admin123`, `admin1234`, `qwerty`, `qwert`, `qwerty123`, `123456`, `1234567`, `12345678`, `123456789`, `letmein`, `welcome`, `iloveyou`, `monkey`, `dragon`, `master`, `sunshine`, `princess`, `glosev`, `glosev123`, `hrms`, `hrms123`).
+- Password: at least 8 characters with upper, lower, digit and special character, and not in the blacklist (`password`, `password1`, `password12`, `password123`, `admin`, `admin123`, `admin1234`, `qwerty`, `qwert`, `qwerty123`, `123456`, `1234567`, `12345678`, `123456789`, `letmein`, `welcome`, `iloveyou`, `monkey`, `dragon`, `master`, `sunshine`, `princess`, `glosev`, `glosev123`, `hrms`, `hrms123`). **Stricter in Laravel since 26 December 2026**, see "New password rule".
 - Only one active HOD per department. Staff must choose an employment type; intern duration 2–6 months; role 2 is forced to Permanent. Duplicate email: "Email is already registered."
-- New account is `DISABLED` with a 6-digit code sent by email (`java.util.Random`). Activation needs email + code + `DISABLED`, then sets `ENABLED` and clears the code. No rate limit.
+- New account is `DISABLED` with a 6-digit code sent by email (`java.util.Random`). Activation needs email + code + `DISABLED`, then sets `ENABLED` and clears the code. No rate limit. **Changed in Laravel on 26 December 2026**, see "Authenticator app".
 - Manager assignment (`dao/UserDAO.java`, from line 191): CEO → none; HOD → active CEO; staff → active HOD of the department (lowest id), else CEO. Activating a HOD sets their manager to the CEO and moves department staff under them. `hire_date` = registration date.
 
 ### Module: 2. Notifications & Email
@@ -311,6 +312,7 @@ Conventions for all modules:
 - Shift 09:00–18:00. Status `LATE` if clock-in after 09:15, else `PRESENT` (`dao/attendance/AttendanceDAO.java:31`).
 - One row per user per day; clocking in again updates location and work mode (`:192`).
 - Geofence only when `workMode` is `OFFICE`: 50 m from 3.11068988349841, 101.66577158216316, Haversine (`controller/attendance/AttendanceController.java:36-38, 275`). Errors: "Out of Office Range: GPS coordinates are required for Work from Office punch-in." / "Out of Office Range: You are X.Xm away from Glosev Office (allowed radius: 50.0m)."
+- Since 28 December 2026 three office areas, and a location check at clock-out, see "Attendance: three office areas".
 - Location containing "apartment" → "Office"; blank or "GPS" → "Location Logged".
 - Clock-out: `total_hours = ROUND(seconds/3600, 2)`, repeatable; remarks appended with ` | Out: `.
 - Overtime = worked minutes − 540 − 30, floor 0; shown as "0 hrs", "X mins", "1 hr", "Xh Ym".
@@ -442,14 +444,14 @@ Conventions for all modules:
 
 - Types: `MILEAGE`, `OFFICE_STATIONARY`, `OFFICE_FOOD`, `OTHERS`, `MEAL`, `ACCOMMODATION`, `MEDICAL` (`MC_EXPENSE` maps to it), `ADVANCE` (`CASH_ADV` maps to it), `PURCHASE`.
 - Amount > 0 (accommodation may be 0 or blank, not negative; location required). Claim date required and not older than 3 months ("Claims cannot be made for expenses older than 3 months."). Advance needs a future proposed date.
-- Remarks fall back to the title, or "origin -> destination" for mileage.
+- Remarks fall back to the title, or "origin -> destination" for mileage (all points for a trip with stops).
 - Mileage rate **RM 0.65/km** (`assets/js/claim.js:24`, `model/Claim.java`). The amount is calculated in the browser and trusted by the server (S7). Tolls go to `claim_tolls`, purchase items to `claim_items`.
 - Medical limit RM300 per year ("Annual medical claim limit of RM300 exceeded. Remaining balance: RMx."), see B7.
 - Initial status `PENDING_SV`. Edit only `PENDING`/`PENDING_SV`.
 - Receipt upload (`APPROVED` or `INCOMPLETE`; Java also `PENDING_SV`, closed 2026-12-21, B8; on or after the proposed date) → `PENDING_VERIFICATION` and clears the performance penalty. Message says "marked as Completed" (B8).
 - Status flow:
   - Ordinary claim: `PENDING_SV` → `AWAITING_PAYOUT` → `COMPLETED`
-  - Cash advance: `PENDING_SV` → `APPROVED` (`stage1_approved_at`) → receipt → `PENDING_VERIFICATION` → `AWAITING_PAYOUT` → `COMPLETED`
+  - Cash advance: `PENDING_SV` → `APPROVED` (`stage1_approved_at`) → receipt → `PENDING_VERIFICATION` → `AWAITING_PAYOUT` → `COMPLETED`. **Changed 28 Dec 2026:** Finance pays the advance first and only the difference later, see "Claims: mileage stops and settled cash advances"
   - Reject → `REJECTED`; escalation → `INCOMPLETE` (module 16)
 - List: 10 per page; default tab "office"; shows medical used/remaining.
 
@@ -535,6 +537,7 @@ Conventions for all modules:
 - Receipt mandatory: pdf, png, jpg, jpeg, webp.
 - One transaction with `FOR UPDATE` (`dao/claim/PayoutDAO.java:157`): claims must be `AWAITING_PAYOUT` and belong to the staff member; insert the payout, set `COMPLETED`, notify `PAYOUT_PROCESSED`.
 - **New, 22 Dec 2026 (stakeholders): Finance may block the payment** of a claim awaiting payout, with a required remark. The claim becomes `BLOCKED` (final, never paid). See "Blocked payments".
+- **New, 28 Dec 2026:** the list also holds approved cash advances to transfer (`APPROVED`) and negative lines (money to return). See "Claims: mileage stops and settled cash advances".
 - Access: any admin session, Finance department (2), `role_id` 1/2/3, or CEO/Boss/Super Admin/HR. **Role 1 is ordinary staff** (S1).
 
 ### Module: 10. Dashboard
@@ -562,6 +565,7 @@ Conventions for all modules:
 - "Supervisor" view only if session role is exactly `Supervisor`. Pending counts are **company-wide**, not the supervisor's team.
 - HR view: role/department HR, `role_id` 3 or department 1. Shows count of `ENABLED` users and a payslip upload form that posts to `/Payroll`, which only redirects (B11).
 - Recent activity: approved leave and approved activity reports.
+- Since 26 December 2026 also a "Late Attendance" box (not in Java), see "Dashboard: late attendance box".
 
 ### Module: 11. Team
 
@@ -585,6 +589,7 @@ Conventions for all modules:
 
 - CEO/superadmin see all staff except CEO/admin roles; HOD, supervisor, role 2 see direct reports; others: "Access denied. Supervisor or Management role required."
 - Default tab members; also leaves, claims, activities, today's status, attendance, AI panel.
+- **New, 28 Dec 2026:** Team Ranking chart (`GET /team/ranking`, `team.ranking`). See "Team: ranking chart, and Performance Summary for admins only".
 
 ### Module: 12. Admin Console
 
@@ -733,7 +738,7 @@ Tables: `leave_requests`, `leave_balances`, `claims`, `activity_reports`, `users
 - Approval reminders: leave or activity starting in 3 days and still pending (`:554`); claim pending 7 days (`:639`).
 - Past approved leave → `COMPLETED`.
 - Finance alert 2 days before an approved advance's use date (`util/CashAdvanceScheduler.java:110`, `transfer_notified`).
-- Missing advance receipt: warning 1 once past use date + 2 days; warning 2 after 7 more days; final warning after 7 more; after another 7 → `INCOMPLETE` + `performance_penalty=1` (`escalation_level` 1–3), with `audit_logs`.
+- Missing advance receipt (**Java rule; since 28 Dec 2026 flagged once, right after the deadline**): warning 1 once past use date + 2 days; warning 2 after 7 more days; final warning after 7 more; after another 7 → `INCOMPLETE` + `performance_penalty=1` (`escalation_level` 1–3), with `audit_logs`.
 - Asset reminder at 7+ days' service with no assets, weekly; statutory reminder at 90+ days with missing numbers, every 30 days (`service/ReminderService.java:151-205`).
 
 ### Module: 17. Reports
@@ -817,6 +822,8 @@ There is no KPI scoring module in the code. This is the closest match (Q10).
 | `payroll_documents` | 13 | `PayrollDocument` |
 | `audit_logs` | 16 (write only) | `AuditLog` |
 | `leave_balance_adjustments` | **no code found** (Q6) | none yet |
+| `authenticators` (**new, not in Java**, 26 Dec 2026) | 1, 12 | `Authenticator` |
+| `cash_advance_settlements` (**new, not in Java**, 28 Dec 2026) | 7, 8, 9, 16 | `CashAdvanceSettlement` |
 | `leave_balances_bak_20261204` | no code (manual backup) | none |
 
 | View | Definition | Used |
@@ -932,7 +939,7 @@ Converted 2026-12-15: the leave page (balances, application, working-day preview
 | `LeaveController` | `leave/LeaveController` |
 | `DocumentUploadController` | `DocumentUploadController` (leave slips only) |
 | `LeaveService`, `LeaveRequest`, `LeaveBalance` | `LeaveDAO` (staff side), `model/LeaveRequest` |
-| `LeaveSweepService` | `ApprovalDAO.expireOverduePendingRequests` (without cash advances), the medical leave checks of `ReminderScheduler` |
+| `LeaveSweepService` | `ApprovalDAO.expireOverduePendingRequests` (all five steps; the cash advance checks were added on 22 Dec 2026), the medical leave checks of `ReminderScheduler` |
 | `LeaveNotifier` | the leave e-mails in `LeaveController`, `ReminderScheduler` and `EmailUtility.notifyApproverMcUploaded` |
 | `HolidayService::between`, `::workingDays` | `HolidayAPIService` (working-day count) |
 | `leave/index` | `leave/leave.jsp` |
@@ -994,7 +1001,7 @@ Checked: 16 new feature tests (86 in total pass), the compiled views, and the re
 - The Google Maps key comes from `GOOGLE_MAPS_API_KEY` in `.env`; the browser needs it, so restrict it by website in the Google console.
 - S6: an admin from the admin portal sees an empty page and cannot submit (database message, as in leave and activity).
 - Typed text is escaped on the page and in the e-mails (S19).
-- Opening the claims page runs the same sweep as the leave page (it can expire pending leave and activity reports and send or convert medical leave). **Not ported yet:** the cash-advance checks that Java's sweep also runs on every page load and daily (`CashAdvanceScheduler`: the Finance transfer notice 2 days before the proposed date, and the receipt warnings that end in `INCOMPLETE` with a performance penalty). They come with module 16, together with the other scheduled jobs, so until then no advance escalates.
+- Opening the claims page runs the same sweep as the leave page (it can expire pending leave and activity reports and send or convert medical leave). **Done 22 Dec 2026:** the sweep now ends with the cash-advance checks, as Java's step 5 does (`CashAdvanceService::run()`: the Finance transfer notice 2 days before the use date, and the receipt warnings that end in `INCOMPLETE`). A failure there is reported and the page still loads, as Java catches it. This matters for an advance approved after the 08:15 daily check, two days before its use date: the daily check misses it (the next day it is only one day away), and the first page that runs the sweep now sends the Finance notice, once (`transfer_notified`).
 
 ## Module 8a result
 
@@ -1042,7 +1049,7 @@ Checked: 11 new feature tests (112 in total pass, including approve and reject o
 
 | ID | Issue |
 | --- | --- |
-| B14 (fixed on request) | Java wrote status `APPROVED` / `REJECTED` into `attendance_logs.status`, which has no such value, and `last_amended_by` points at `users`; under strict MySQL every attendance approve / reject failed. **Changed:** approving sets the times, hours and `correction_requested = 0`, and turns `MISSED_PUNCH` into `PRESENT` (other statuses are kept); rejecting closes the request, turns `MISSED_PUNCH` into `ABSENT`, and stores the reason as "Rejected: <remarks>" (default "Rejected attendance amendment"). The page lists a closed request as Approved, or as Rejected when the reason starts with "Rejected". `last_amended_by` is stored only when the admin id has a `users` row, otherwise NULL. The table was not altered. Limit: a rejection of a request that is not a missed punch keeps its old status, and the Approved/Rejected tabs rely on the reason text |
+| B14 (fixed on request) | Java wrote status `APPROVED` / `REJECTED` into `attendance_logs.status`, which has no such value, and `last_amended_by` points at `users`; under strict MySQL every attendance approve / reject failed. **Changed:** approving sets the times, hours and `correction_requested = 0`, and turns `MISSED_PUNCH` into `PRESENT`, or since 26 December 2026 into `LATE` when the clock-in is after 09:15 (other statuses are kept); rejecting closes the request, turns `MISSED_PUNCH` into `ABSENT`, and stores the reason as "Rejected: <remarks>" (default "Rejected attendance amendment"). The page lists a closed request as Approved, or as Rejected when the reason starts with "Rejected". `last_amended_by` is stored only when the admin id has a `users` row, otherwise NULL. The table was not altered. Limit: a rejection of a request that is not a missed punch keeps its old status, and the Approved/Rejected tabs rely on the reason text |
 | B45 | Amending an approved leave reconciles the balance in the **new start date's year**; if the year changes, the old year's balance is not reduced |
 | B46 | Admin CEO approve / reject does not check that the id belongs to a CEO applicant: any HR Admin can decide any leave, claim or activity id (see P3). **Fixed 2026-12-16:** "This is not a CEO application. It must be decided by the applicant's own supervisor." |
 | B47 | The claim-amend dropdown offers DENTAL, OPTICAL, TRANSPORT and ENTERTAINMENT, which `claims.claim_type` does not accept; choosing one ends in "Failed to amend claim" |
@@ -1167,7 +1174,7 @@ Checked: 6 new feature tests (118 in total pass), compiled view, the page script
 
 ### Module 16 result — Scheduled Jobs (converted)
 
-- Replaces `util/ReminderScheduler` and `util/CashAdvanceScheduler`. Files: `ApprovalReminderService`, `CashAdvanceService`, commands `hrms:medical-leave-checks` (hourly), `hrms:leave-reminders` (08:00), `hrms:cash-advance-checks` (08:15), schedule in `routes/console.php`, `tests/Feature/ScheduledJobsTest.php`. `LeaveSweepService` gained `medicalLeaveChecks()`. `service/ReminderService` runs on page views, not on a timer (done in module 3).
+- Replaces `util/ReminderScheduler` and `util/CashAdvanceScheduler`. Files: `ApprovalReminderService`, `CashAdvanceService`, commands `hrms:medical-leave-checks` (hourly), `hrms:leave-reminders` (08:00), `hrms:cash-advance-checks` (08:15), schedule in `routes/console.php`, `tests/Feature/ScheduledJobsTest.php`. `LeaveSweepService` gained `medicalLeaveChecks()`; since 22 Dec 2026 its `run()` (page loads) also calls `CashAdvanceService::run()`, while the commands still call `medicalLeaveChecks()` only. `service/ReminderService` runs on page views, not on a timer (done in module 3).
 - Safe to run twice: each row is claimed before anything is sent; approval reminders go once per request per day.
 - Not ported: the run at application start-up, and the `CREATE TABLE IF NOT EXISTS audit_logs`.
 - **Go-live:** add one cron entry, `* * * * * cd /path/to/hrms-laravel && php artisan schedule:run >> /dev/null 2>&1`, and set `APP_URL` (e-mail links) and the mail settings. If the host cannot run cron every minute, schedule the three commands directly at their times.
@@ -1263,7 +1270,7 @@ On 2026-12-15 you asked me to fix questionable logic in the converted modules. P
 | B28 | Hajj card always "40 / 40 days"; MC card said "Auto-approved. Upload MC slip after." | Hajj card shows remaining / total from the balance; MC card says "Upload your MC slip within 48 hours." |
 | B29 | Note under the slip field said the leave becomes Unpaid Leave after 48 hours | Says Annual Leave, or Unpaid Leave if Annual Leave is used up |
 | B5 | AL, MC and EL could be applied for with no balance left. **Superseded by module 19** | Refused when the balance for the start year is 0 or less: "You have no Annual Leave (AL) balance left for 2027, so this application cannot be submitted." (also Medical, Emergency). Unpaid and Hajj leave are unaffected. Edits are held to it too. Note: requests still waiting for approval do not reduce the balance, so several can be submitted while the balance is above 0 |
-| B20 | No manager and no department supervisor: e-mail went to a role 4 or 3 user, then any super admin | Goes to all HR Admins in `super_admins` (the people who approve CEO requests), then `hr@glosev.com` |
+| B20 | No manager and no department supervisor: e-mail went to a role 4 or 3 user, then any super admin | Goes to all HR Admins in `super_admins` (the people who approve CEO requests), then the Superadmins (until 28 Dec 2026: `hr@glosev.com`) |
 | B23 | A second statutory request could be sent while one was pending; bank requests were already limited to one | Both refused with a notice to cancel first; "Cancel Request" button on the pending notice deletes the user's own pending request (the tables have no cancelled status) and the "Update Statutory Details" button is disabled while pending |
 | B22 | Onboarding: 10–14 digits in the browser only; profile bank change: 7–17 digits on the server | Bank account number must be 10–16 digits, checked in the browser and on the server in both places (onboarding now answers "Invalid format: Account number must contain only numbers (10-16 digits).") |
 | P10 | A Supervisor or HOD could get the AI review of any employee by typing the employee's ID | Only their direct reports; others are refused |
@@ -1312,7 +1319,7 @@ Your remarks in `OPEN_BUGS_AND_FIX_PLAN.md`, Waves 1 and 2. These change who can
 | P5 | Any signed-in staff could open the user list | Admin portal logins only. Staff go back to the dashboard: "Access denied. This page is for administrators only." |
 | P6 | Any signed-in user could open any uploaded file by its address | `FileAccessService` checks the folder and the record that points to the file. **Payslips:** the employee and HR Admin. **Claim receipts:** the claimant, the person who decides the claim, Superadmin, and Finance once it is awaiting payout or paid. **MC slips and activity files:** the applicant, the person who decides, Superadmin. **Payout slips:** Finance and the paid employee. **IC / CV:** unchanged (2026-12-16). **Media:** any signed-in user. A file no record points to is refused. Personal files are no longer kept in the browser cache. The Team page leaves out links the viewer may not open |
 | P9 | HR department, roles 3 and 4 and HR Admin could upload payslips | HR Admin in the admin portal only; Superadmin still sees the page read-only |
-| P10 | Performance page: HR department, roles 3 and 4, admins | HR Admin, Superadmin, CEO, and HOD. An HOD sees direct reports only, as on the Team page. New sidebar link "Performance Summary" for HOD and CEO. The staff-by-department list follows the same rule |
+| P10 | Performance page: HR department, roles 3 and 4, admins | HR Admin, Superadmin, CEO, and HOD. An HOD sees direct reports only, as on the Team page. New sidebar link "Performance Summary" for HOD and CEO. The staff-by-department list follows the same rule. **Changed 28 Dec 2026: admins only**, see "Team: ranking chart, and Performance Summary for admins only" |
 | B7 | Claims awaiting payout did not count against RM 300 | They count, in the limit and in the chart |
 | B8 | An advance waiting for approval took a receipt and skipped the approval | "Receipt can only be uploaded after the cash advance has been approved." |
 | B37 | Editing changed the amount but not the lines | The edit dialog edits purchase items and tolls, and the server calculates the total. A claim cannot be changed *into* Mileage (it has no route). Changing away from Purchase or Mileage removes the lines. An advance edits its date of use, which must be in the future |
@@ -1373,7 +1380,7 @@ All are **planned**; update the status as each module is converted. None may cha
 | S7 | High | Mileage and purchase totals are trusted from the browser | On submit, recalculate from the submitted leg distances and items with the same formula and rounding as `claim.js`. The edit form is unchanged | 7 | **Done (module 7):** a new claim's total is checked on the server. The edit form is unchanged |
 | S8 | High | A crafted request can replay onboarding and change bank details | Refuse the POST when `is_onboarded = 1`. The page already redirects such users, so nothing visible changes | 3 | Done |
 | S9 | High | `StaffByDept` API and working-days endpoint need no login | Require login. Only signed-in pages call them. The public calendar is unchanged | 5, 12 | Done |
-| S10 | High | Unsalted SHA-256; no rate limit; non-secure activation codes | bcrypt with re-hash on login; `random_int` codes; 5 wrong tries block login or activation for one minute | 1 | Done |
+| S10 | High | Unsalted SHA-256; no rate limit; non-secure activation codes | bcrypt with re-hash on login; `random_int` codes; 5 wrong tries block login for one minute. Since 26 December 2026 an authenticator app replaces the activation code | 1 | Done |
 | S11 | High | No CSRF protection; some state changes use GET | `@csrf` / `X-CSRF-TOKEN`; state changes by POST with the same buttons and links; an expired token returns to login | all | Done (every POST form has a token) |
 | S12 | Medium | Reflected XSS in attendance messages and DocumentView `type` | Escape output with `{{ }}` | 4, 14 | Done |
 | S13 | Medium | Open redirects (`returnUrl`, `redirectUrl`) | Follow internal URLs only; otherwise the default page | 4, 12 | Done |
@@ -1473,7 +1480,7 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 | B42 | Approvals: approving or rejecting an activity writes the approver's user id into `amended_by_admin_id`, so every decided activity shows as "amended by admin" in the staff history (and B33 looks the name up in the wrong table). Ported as is |
 | B43 | Approvals: claims have no expiry check and the claim update is not in a transaction; any claim in `PENDING`, `PENDING_SV`, `APPROVED`, `INCOMPLETE` or `PENDING_VERIFICATION` can be rejected by posting its id, including an advance already approved at stage 1. Ported as is. **Fixed 2026-12-21** |
 | B44 | Approvals: the leave "Working Days" column shows `total_days` cut to a whole number (half days show as 0 or the lower day), as in Java |
-| B25 | **Attendance:** in Java, when the browser denies or fails to get a location, the page fills in the office coordinates, so an "Office" clock-in passes the geofence from anywhere. **Changed in Laravel** (your decision): no clock-in in any mode without a detected location; Office still requires 50 m. The Java app still has the fallback |
+| B25 | **Attendance:** in Java, when the browser denies or fails to get a location, the page fills in the office coordinates, so an "Office" clock-in passes the geofence from anywhere. **Changed in Laravel** (your decision): no clock-in in any mode without a detected location; Office still requires 50 m (since 28 December 2026: one of three areas, also at clock-out). The Java app still has the fallback |
 
 ### Migration risks
 
@@ -1500,8 +1507,8 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 
 | # | Decision (2026-12-15) |
 | --- | --- |
-| B25 | Attendance must not register when the location cannot be detected; Office must be within 50 m of the office |
-| Office location | 3.1106256053309664, 101.66569647961381 (your coordinate; about 11 m from the Java value), in `AttendanceService` |
+| B25 | Attendance must not register when the location cannot be detected; Office must be within 50 m of the office (since 28 December 2026: inside one of three areas) |
+| Office location | 3.1106256053309664, 101.66569647961381 (your coordinate; about 11 m from the Java value), in `AttendanceService`. PDN and Polisas added on 28 December 2026 |
 | Q1 | Java project moved to `hrms-java/HRMS/` |
 | Q2 | Full export (structure and dummy data) supplied as `db/hrms.sql`. No migrations or seeders may alter existing tables |
 | Q3 | Fix all security vulnerabilities (Critical to Low) without changing business logic, process or permissions. Re-hash old passwords on login |
@@ -1531,6 +1538,8 @@ Your answers to the open questions. These differ from Java on purpose.
 | Two HODs of one department could both be waiting and both activate | The second is stopped at approval and at activation |
 
 **How it is stored (no table change):** `users.activation_code` holds `PENDING` while the registration waits for approval, then the 6-digit code, then NULL. `account_status` stays `DISABLED` until activation. Only six digits are accepted as a code, so the word itself does not work.
+
+**Since 26 December 2026** the e-mail has a link to a QR code instead of a 6-digit code, and the button is "Resend Link". The approval itself is unchanged. See "Authenticator app".
 
 New files: `resources/views/admin/_approve-registration.blade.php`, `tests/Feature/RegistrationApprovalTest.php`. New route: `POST /admin/registrations/approve` (`admin.users.approve`). Not in Java.
 
@@ -1568,7 +1577,7 @@ You asked for an Activations page of its own, addresses without `.jsp`, and a ti
 | Top bar | Page title, a ticking clock, a "System Online" label | Breadcrumb (portal, then page), the date, the signed-in admin. Each page carries its own title |
 | Dashboard | Counts, one info card, and the full staff table with status buttons and the single payslip upload | Counts that link to their pages (total, active, disabled, and pending activations or CEO approvals), a "Needs your attention" panel (Superadmin: the five newest registrations with Approve; HR Admin: the CEO queue) and shortcuts. No staff table |
 | User Management / Employee Directory | A second staff table, registrations listed first | The one staff table: tabs All, Active, Disabled, Pending registration; a department filter; search. Superadmin: Enable or Disable, and a Review link to Activations for pending people. HR Admin: read-only, plus the single payslip upload (moved from the Dashboard) |
-| Activations (new) | None | Superadmin only (HR Admin goes back to the Dashboard: "Only Superadmin can review new registrations."). Two lists: waiting for approval (Approve) and approved but not activated (Resend Code), with phone, department, role, employment type and registration date. Approving from here returns here |
+| Activations (new) | None | Superadmin only (HR Admin goes back to the Dashboard: "Only Superadmin can review new registrations."). Two lists: waiting for approval (Approve) and approved but not activated (Resend Link; until 26 December 2026 "Resend Code"), with phone, department, role, employment type and registration date. Approving from here returns here |
 | Status buttons | "Deactivate" and "Suspend" were two buttons that both store `DISABLED` (the column has two values) | One "Disable" button. Nothing that could be done before is lost |
 | B102 (Java bug, fixed in passing) | The single payslip upload from the Dashboard sent `?adminSuccess=` / `?adminError=`, but the Dashboard read `?success=` / `?error=`, so its result message never showed | The upload, now on the Users page, returns there with its message; the Dashboard also reads the old names |
 
@@ -1642,6 +1651,274 @@ Files: `app/Console/Commands/AddPaymentBlock.php`, `tests/Feature/PayoutBlockTes
 
 Tests: `PayoutBlockTest` (6): block with remark, notice and e-mail; remark required and length; only awaiting-payout claims of that person, all or nothing; final (cannot be paid, not listed); Finance only; the pages show it, escaped. 261 tests pass. In Chrome on a throw-away copy with made-up people (deleted afterwards): Finance blocked 2 of 3 claims; an empty remark was refused; the toast, the remaining claim and the Blocked Payments tab were right; the staff member saw the badge, the remark, the filter and the Details box; the notice and the e-mail carried the remark.
 
+## Forgot password (23 December 2026)
+
+**New feature on request, not in the Java system.** Java's "Forgot Password" panel posted to `AuthController.java`, which had no branch for it, and the panel promised a "temporary password". Now: the user enters their e-mail, receives a reset link, the link opens a "Set a New Password" card, and after saving they go to the login page with "Your password has been reset successfully. Please sign in with your new password."
+
+**Database: no change.** The link is a signed URL (HMAC with `APP_KEY`), so no `password_reset_tokens` table is needed. It carries the user id, an expiry and a fingerprint of the current password hash.
+
+Security rules:
+- The page opens only through the link. Typing `/auth/reset-password/{id}` in the address bar, or changing the id, the expiry, the fingerprint or the signature, shows "This password reset link is invalid or has expired. Please request a new one." The link is checked again when the form is saved.
+- It expires after 60 minutes (`config('auth.passwords.users.expire')`) and works once: saving a new password changes the hash, so the fingerprint no longer matches. (Passwords are bcrypt since `HRMS_REHASH_PASSWORDS=true`; a sign-in that upgrades an old SHA-256 hash also ends any open link.)
+- No account discovery: the form always answers "If an active account uses that email, a password reset link has been sent to it. The link expires in 60 minutes.", and the e-mail is sent after the response so the timing is the same too. Only `ENABLED` accounts get a link (not disabled or unactivated registrations).
+- Throttled: one e-mail per account per minute (silent) and 5 requests a minute per IP address ("Too many attempts...").
+- The e-mail link is built from `APP_URL`, not the request's Host header, so a forged Host cannot redirect the link. **Set `APP_URL` correctly on the server**, including any sub-folder.
+- The reset page is sent with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+- The new password follows the registration rules exactly (`AuthController::passwordError`; since 26 December 2026 the stricter ones in "New password rule") and must be typed twice. The page shows the same live checklist as registration.
+- Saving clears `needs_password_reset` (as Java's `UserDAO.updatePassword(id, hash, false)`), clears the login lock-out for that e-mail, and e-mails a "Glosev HRMS Password Changed" notice so an owner who did not ask can react.
+
+Not covered: the admin portal logins (`super_admins` table) have no forgot password; other devices already signed in stay signed in until their session ends (file sessions cannot be listed per user).
+
+Files: `app/Services/PasswordResetService.php`, `tests/Feature/PasswordResetTest.php` (new); `AuthController` (`forgot`, `showReset`, `reset`), `routes/web.php` (`GET`/`POST /auth/reset-password/{user}`, `auth.reset`, `auth.reset.update`), `auth/index` (forgot card wording "Send Reset Link", new `resetCard`), `public/assets/js/auth.js` (the checklist code is shared by both cards; reset form check).
+
+Tests: `PasswordResetTest` (9): same answer for known and unknown addresses; no link for disabled or unactivated accounts; the link opens the card with private headers; address bar and five kinds of changed link refused; expiry at 60 minutes; each password rule and the mismatch; a successful reset works once, signs in with the new password only and sends the notice; throttling. 272 tests pass. **Not checked:** the pages in a browser, and a real e-mail.
+
+**Test inbox (development only).** To try e-mails for real on a copy of the live data without mailing the staff in it, `config/mail.php` has a global "to" address: with `MAIL_TO_ADDRESS` set and `APP_ENV=local`, every e-mail goes to that one inbox (cc and bcc dropped). It is ignored in any other environment, so tests and the live server are not affected. The local `.env` now uses `MAIL_MAILER=smtp` (the Office 365 account the Java app uses) with `MAIL_TO_ADDRESS` set to the developer's own inbox. With `MAIL_MAILER=log` instead, the e-mail is written to `storage/logs/laravel.log` as HTML, so a link copied from there has `&amp;` where it needs `&`.
+
+## Claim e-mails: Finance payout notices and new wording (23 December 2026)
+
+**New on request, not in the Java system.** Finance Payouts had no e-mails: Java only creates the in-app `PAYOUT_PROCESSED` notice. Now the claim e-mails follow the whole process, and all of them were reworded to read professionally (the in-app notices are unchanged). The cash advance e-mails changed again on 28 December 2026 (transfer, difference, repayment, receipt accepted or refused):
+
+| When | To | Subject |
+| --- | --- | --- |
+| Claim submitted | staff member | `Claim Submitted: {type} (RM {amount})` |
+| Claim submitted | approver | `Approval Required: Expense Claim from {name}` |
+| Approved for payout (`AWAITING_PAYOUT`) | staff member | `Claim #{id} Approved: Awaiting Payment` |
+| Approved for payout (`AWAITING_PAYOUT`) | **Finance (new)** | `Payout Required: Claim #{id} for {name}` |
+| Cash advance approved at stage 1 (`APPROVED`) | staff member | `Cash Advance #{id} Approved: Receipts Required` (Finance is not e-mailed: nothing to pay yet) |
+| Rejected | staff member | `Claim #{id} Rejected` |
+| Payout processed (`COMPLETED`) | **staff member (new)** | `Payment Released: Claim #{id} Completed`, or `Payment Released: {n} Claims Completed` |
+| Payment blocked (`BLOCKED`) | staff member | `Payment Blocked: Claim #{id}`, or `Payment Blocked: {n} Claims` |
+
+- "Finance" means the enabled staff of the Finance department (`RecipientResolver::financeEmail`, the same test as the Finance Payouts page), all in one e-mail. With nobody there it goes to the HR address, where Java sends its only Finance alert (the cash advance notice, unchanged).
+- The Finance e-mail has the claim number, employee, department, type, amount and approval time, and a button to the Finance Payouts page. The payout e-mail lists each claim, the payout reference, the date and the total paid, and says the proof of payment is on the claim.
+- The decision e-mails now greet the staff member by name (Java: "Team Member"), show the claim type as the page does ("Mileage Claim", not `MILEAGE`) and link to `/claims` (Java: `/claims.jsp`).
+- A failed e-mail never undoes the approval or the payout; no e-mail is sent for a payout that failed.
+
+Files: `ClaimNotifier` (`decided`, `awaitingPayout`, `paidOut` new; `submitted`, `paymentBlocked` reworded), `ApprovalNotifier::claim` (the e-mail moved to `ClaimNotifier::decided`), `ApprovalService::updateClaim` (passes the claim id), `PayoutController::process` (calls `paidOut`), `RecipientResolver::financeEmail`, `tests/Feature/ClaimEmailsTest.php` (new, 6 tests). 278 tests pass.
+
+## New password rule (26 December 2026)
+
+**Changed on request; stricter than Java.** A new password needs at least 14 characters, including at least 2 numbers, 2 special characters, one uppercase and one lowercase letter. Java asked for 8 characters with one number and one special character.
+
+| Where | Rule |
+| --- | --- |
+| Registration, and "Set a New Password" (reset link) | Checked in the browser with the live checklist, and again on the server |
+| Signing in | Not checked, so staff with an older, shorter password can still sign in |
+| Admin portal (`super_admins`) | Not affected: it has no page to set a password |
+
+- New messages: "Password must be at least 14 characters long.", "Password must contain at least 2 numbers (0–9).", "Password must contain at least 2 special characters (!@#$%...)."
+- The registration checklist now also lists the uppercase and lowercase rules. Java checked them in the browser but did not list them, so the button did nothing and gave no reason.
+- The common-password list never blocks anything, in Java either: it compares the whole password, and no entry has a special character. `Password@@2026` is accepted.
+
+Files: `AuthController::passwordError`, `public/assets/js/auth.js` (`pwChecks`), `auth/index` (both checklists). No database change.
+
+Tests: each rule on its own at registration and at reset, the full list on the registration form, and sign-in with an old short password. 280 tests pass. In a browser (Edge, no form sent): both checklists and buttons follow the rule, and the browser and the server agreed on 4,000 random passwords.
+
+## Authenticator app (26 December 2026)
+
+**Changed on request; Java has nothing like it.** A 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, or any app that follows RFC 6238) replaces the activation code Java sent by e-mail, and every sign-in asks for it, in both logins. No outside service or API key is involved: the QR code gives the app a key, and the app and the server work out the same code from that key and the time.
+
+| Step | What happens |
+| --- | --- |
+| Register | As before. The account waits for the Superadmin |
+| Approve | The e-mail has a button to the QR page instead of a code. The link is signed, works once and expires after 7 days. "Resend Link" replaces it |
+| Activate | The user scans the QR code (or types the key by hand) and enters the first code. That switches the account on |
+| Sign in | Password first, then the code. Nobody is signed in until the code is right |
+| Lost phone, staff | Superadmin presses "Reset authenticator" in User Management. The next sign-in shows a new QR code |
+| Lost phone, admin portal | `php artisan hrms:reset-authenticator {username}` on the server. These accounts have no page of their own. Without shell access, delete that account's row (`super_admin_id`) from `authenticators` in phpMyAdmin. Never do that for a staff row: without a row, a staff account signs in with the password only |
+
+**Who needs the app**
+
+| Account | Rule |
+| --- | --- |
+| Registered since this change | Always |
+| Staff accounts from before | Password only, as you decided, because they are test accounts. **Remove or disable them before go-live** |
+| Admin portal accounts, and a Superadmin who uses the staff login | Always. They do not register, so their QR code appears at the next sign-in |
+
+**Rules**
+
+- The current code, the one before and the one after are accepted (30 seconds either way), because phone clocks differ a little. A code works once: "This code was already used. Wait for the next one in your app (up to 30 seconds), then try again."
+- 5 wrong codes block the code check of that account for 5 minutes, from any address. The password lock-out (5 tries, 1 minute) is unchanged.
+- After the right password there are 15 minutes to enter the code.
+- The key is stored encrypted with `APP_KEY`. Opening the QR page stores nothing in the database: until the first code is entered, the key waits encrypted in that browser's session.
+- "Reset authenticator" is Superadmin only and is written to `audit_logs` (`AUTHENTICATOR_RESET`).
+- Forgot Password is unchanged. After a reset the sign-in still asks for the code.
+
+**Database (approved by you; one new table, no existing table or row changed).** `authenticators`: `user_id` or `super_admin_id`, `secret` (encrypted), `confirmed_at` (empty: the app must be set up at the next sign-in), `last_used_step`. A row goes when its account is deleted. Created in `hrms_db_laravel` on 26 December 2026 with `php artisan hrms:add-authenticator-table` (`--dry-run` prints the SQL; safe to run again). `users.activation_code` still holds `PENDING` until the approval; after it, a random mark that ties the link to that approval (it was the code), then NULL.
+
+**Packages.** New: `pragmarx/google2fa` and `bacon/bacon-qr-code` (they need PHP's `iconv` and `xmlwriter`). Also on 26 December 2026, with your approval: 16 security updates of existing packages (Symfony 7.4.27, Guzzle 8.8.1, CommonMark 2.11.5, Carbon 3.17.0 and related). `composer audit` listed 29 advisories before and none after.
+
+**On the server**
+
+1. `composer install --no-dev`, then `php artisan hrms:add-authenticator-table`. Without shell access, run the SQL from `--dry-run` in phpMyAdmin. **Without this table nobody can sign in.**
+2. `APP_URL` must be the real address; the e-mailed link is built from it.
+3. `APP_ENV=production`. With `APP_ENV=local` and `MAIL_TO_ADDRESS` set, every activation link would go to that one inbox instead of the new user.
+4. E-mail must work: without the e-mail there is no link, and the registration stays waiting. **Open:** on the hosted server, registration fails while sending the e-mail (reported 26 December 2026). The same SMTP login works from the development computer, so the cause is probably on the server: port 587 blocked, the login refused from there, or an older build. The error line from the server's log is needed. Microsoft also plans to turn off password login for SMTP by default at the end of December 2026; the Microsoft 365 administrator has to keep it on for the sending account until OAuth replaces it.
+5. The server clock must be right, or correct codes are refused.
+6. Back up `APP_KEY`. With another key the stored app keys cannot be read.
+
+Files, new: `app/Services/AuthenticatorService.php`, `app/Models/Authenticator.php`, `app/Console/Commands/AddAuthenticatorTable.php`, `app/Console/Commands/ResetAuthenticator.php`, `resources/views/auth/_authenticator.blade.php`, `tests/Feature/AuthenticatorTest.php`. Changed: both `AuthController`s, `Admin\UserController` (`resetAuthenticator`), `UserRegistrationService` (`approve`, `userFromLink`, `activate`), `AdminService` (`CODE_SENT` is now `LINK_SENT`), `auth/index` (the activation card became the authenticator card), `admin/login`, the activations, dashboard and User Management pages, `auth.js`, `routes/web.php`.
+
+Tests: `AuthenticatorTest` (17), and the registration tests moved from the code to the link. 297 tests pass. 22 deliberate faults (a code used twice, no limit, an unsigned link, a skipped code page and so on) were each noticed by a test. In a browser (Edge, on a separate copy with made-up accounts and a fake mail server): register, approve, link, scan the QR code from the screen, activate, sign in, reset, new QR code; and the only recipient of the e-mails was the test inbox. **Checked by you on 26 December 2026 with a real phone:** the admin portal sign-in, a registration with the e-mailed link, and the staff sign-in.
+
+## Dashboard: late attendance box (26 December 2026)
+
+**New on request; not in Java.** A fifth box on the staff dashboard, "Late Attendance", shows how much time the signed-in person was late this year, for example "12h 21m", "total in 2026" and "14 late days, counted from 9:00 AM".
+
+| Question | Rule |
+| --- | --- |
+| Which days count | Days of this year marked `LATE`, and `MISSED_PUNCH` days with a clock-in after 09:15. Opening the Attendance page turns a late day without a clock-out from `LATE` into `MISSED_PUNCH`; without the second group the total would drop |
+| How late | From the start of the shift (09:00), not from the end of the 15-minute grace time: a clock-in at 09:20 is 20 minutes late. Whole minutes, as the pages show the time |
+| Not counted | Days with any other status (`PRESENT`, `HALF_DAY`, `ON_LEAVE`, `ACTIVITY`, `ABSENT`). So a Superadmin takes a day out of the total by amending its status |
+| New year | Starts again at "0 hrs" on 1 January |
+
+- "Late Arrivals" on the Attendance page counts `LATE` days only, so its number can be lower than the days in this box.
+- **Approving a forgotten clock-out keeps a late day `LATE`** (your decision, Q22). On the admin Approvals page it always became `PRESENT`, so the late time left the total; the Team page already kept `LATE`. An approval that does not change the clock-in now also keeps its seconds: the page sends hours and minutes only, which turned 09:15:30 into 09:15:00, on time. A rejected request still becomes `ABSENT` and leaves the total.
+- One row of five boxes from 1536 pixels wide; below that three and two, and two per row on a phone.
+
+Files: `AttendanceService::lateThisYear` (new), `AttendanceLog::durationText` (the hours-and-minutes text of the overtime column, now shared), `DashboardController`, `dashboard/index`, `DashboardTest`. For the approval: `AttendanceService::statusFor` (the `LATE` rule, now in one place), `AdminApprovalService::approveAttendance`, `AdminApprovalsTest`. No database change, nothing to set up on the server.
+
+Tests: 4 new (what is added up, what is left out, no late days, and the approval with what the page's own button sends). 301 tests pass. In a browser (Edge, on a separate copy with made-up accounts): seven widths from 390 to 1920 pixels, with no late days, 3h 25m and 125h 52m. For every account in `hrms_db_laravel` the figure equals a separate SQL sum.
+
+## Attendance: three office areas (28 December 2026)
+
+**Changed on request; stricter than Java at clock-out.** Java knows one office and never checks the location at clock-out.
+
+| Area | Centre | Radius |
+| --- | --- | --- |
+| Glosev Office | 3.1106256053309664, 101.66569647961381 | 50 m |
+| PDN | 3.173301594976001, 101.70638065263081 | 50 m |
+| Polisas | 3.862073, 103.316798 | 500 m |
+
+- **Clock-in as Office:** accepted inside any one of the three areas, for all staff. Outside, the message names the nearest: "Out of Office Range: You are 55.0m away from PDN (allowed radius: 50.0m)."
+- **Clock-out after an Office clock-in:** needs one of the three areas too; it need not be the area of the clock-in. Without a location: "Location not detected: allow location access and try again to clock out." The typed early-departure reason is kept when it is refused.
+- The page reads the location again when "Clock Out" is pressed, because it may have been open since the morning.
+- **WFH and Outstation** are unchanged: a detected location at clock-in, no check at clock-out.
+- Someone who leaves without clocking out gets `MISSED_PUNCH` the next day and needs a correction request.
+- The clock-out position is checked, not stored: the table has no column for it. The position still comes from the browser (P7).
+
+Files: `AttendanceService` (`OFFICE_AREAS`, `outOfOfficeRange`, `clockOutNeedsOffice`), `AttendanceController`, `attendance/index`. No database change.
+
+Tests: 3 new; each area 5 m inside and 5 m outside its radius. 304 tests pass. In a browser (Edge, separate copy, simulated positions): 10 checks, among them a page opened at the office and "Clock Out" pressed elsewhere. **Not checked:** a real phone at the three places.
+
+## Claims: mileage stops and settled cash advances (28 December 2026)
+
+**Changed on request; no Java original** except where a Java rule is named. Module 7, 8, 9 and 16.
+
+### Mileage: up to 10 points
+
+- **One-way trips only:** "Add Stop" adds points up to 10 (A to J). A round trip keeps two points, there and back. Switching to round trip hides the stops; switching back brings them back.
+- Google Maps gives the distance of each leg in the order entered. Each leg is rounded to 2 decimals and charged at RM 0.65/km, and the legs are added. The server calculates the same total again on submit. Tolls are unchanged.
+- A trip with an empty point cannot be submitted. "Clear" now also empties the points.
+- The points and legs are stored in the existing column `claims.trip_breakdown`. The staff member, approver, admin and Finance see every point, its distance, its amount and the whole route on the map.
+- **Overlap with the top bar fixed (Java bug):** the One-Way / Round Trip buttons stayed above the top bar when the page was scrolled. The blue outline of a Google address field did the same.
+
+### Cash advance: purpose, transfer, actual amount
+
+| Step | Status | What happens |
+| --- | --- | --- |
+| Request | `PENDING_SV` | Purpose is required: **Purchase** (receipt within 48 hours after the date of use) or **Outstation** (within 2 weeks after the date of use) |
+| Approver agrees | `APPROVED` | The advance goes to the Finance payout list at once, and Finance gets an e-mail |
+| Finance transfers it with a bank slip | `APPROVED`, `paid_at` filled | It stays open until the receipt is settled |
+| Staff member uploads the receipt | `PENDING_VERIFICATION` | One file, plus the required "Actual Amount Used" (0 is allowed) |
+| Approver accepts the receipt | `COMPLETED` or `AWAITING_PAYOUT` | Used = advance: closed. Otherwise only the **difference** goes to the payout list |
+| Approver refuses the receipt | `APPROVED` | It goes back to the staff member and the deadline starts again from that day |
+| Deadline passed, no receipt | `INCOMPLETE` | Flagged the next morning with one e-mail; the receipt can still be uploaded. Replaces Java's three weekly warnings |
+
+- The deadline is counted in days (48 hours = 2 days) from the date of use, but never from before Finance transferred the money.
+- After the transfer an admin can no longer amend the amount of an advance; its type can never be amended.
+- The "transfer needed" reminder two days before the date of use goes to Finance (Java: the HR address), and also covers an advance approved later than that.
+
+### Finance payouts: difference and debt
+
+- **Used more:** the difference is a normal payout line. **Used less:** a negative line, "−RM 80.00, owes the company".
+- A debt is always ticked and cannot be unticked or blocked, so it is deducted from the next approved claims. The server refuses a payout that leaves a debt out.
+- "Process Payout" is off while the total is negative. **"Record Repayment"** (new) closes the debt with a proof of repayment.
+- When claims and debt cancel out exactly, "Settle (No Payment)" closes them without a slip.
+- The total card counts what must be paid, and names separately what staff have to return.
+
+### New table
+
+`cash_advance_settlements`, one row per advance: `claim_id`, `purpose`, `paid_at`, `paid_transaction_id`, `actual_amount`, `evidence_from`. Existing tables are unchanged. Create it with `php artisan hrms:add-cash-advance-table` (`--dry-run` shows the SQL). **The Claims, Approvals and Finance Payouts pages do not work without it.**
+
+The command also gives every open advance a row: purpose Purchase; flagged ones, and approved ones due within two days, count as already transferred. Locally: 31 rows (2 pending, 29 flagged). Completed advances have no row and stay as they are.
+
+Files: `AddCashAdvanceTable`, `CashAdvanceSettlement`, `claim/_legs`, `claim/_advance` (new); `Claim`, `ClaimService`, `ApprovalService`, `PayoutService`, `CashAdvanceService`, `AdminApprovalService`, `ClaimNotifier`, `ApprovalNotifier`, `AiReview`, `AnalyticsMetrics`, `ClaimController`, `DocumentUploadController`, `PayoutController`, `Admin/ApprovalController`, `claim/index`, `claim/_row`, `approvals/index`, `admin/approvals/index`, `finance/payouts`, `claim.js`, `details-modal.js`.
+
+Tests: `CashAdvanceFlowTest` (12) and `MileageStopsTest` (3) are new; five test files follow the new rules. 319 tests pass. In a browser (Edge, separate database, real Google Maps at `localhost:8080`): a 4-point trip, both trip types, the advance form, the upload window, the approver's view, the details on the admin Approvals page, and transfer, debt, repayment and zero settlement in Finance Payouts. **Not checked:** real e-mail delivery, a real phone.
+
+## Team: ranking chart, and Performance Summary for admins only (28 December 2026)
+
+**Asked for by you; no Java original.** Module 11 and 18. No database change, nothing to set up on the server.
+
+### Performance Summary
+
+- **Admins only** (HR Admin and Superadmin): it is where they make reports. The CEO and HODs, who had it since 21 December (P10), lose the sidebar link, the page and its data. Opening the address leads to the dashboard: "Access denied. HR Admin or Superadmin required."
+- The AI review on the Team page is unchanged.
+
+### Team Ranking (Team page, above the tabs)
+
+One bar per active staff member, highest first, with the rank from 1 to the last. HOD: direct reports. CEO and admins: all staff, as on the rest of the page. Choices: Type, Time (Month, Quarter, Year) and Period.
+
+| Type | Bar | What counts |
+| --- | --- | --- |
+| Claim | Total RM; number of claims under the name | `APPROVED`, `AWAITING_PAYOUT` and `COMPLETED` claims by claim date. **A cash advance only when `COMPLETED`** (your decision), by date of use, with the actual amount used; advances closed before 28 December have none and count with the amount paid |
+| Leave | Days, split by colour into Annual, Emergency, Unpaid, Medical and Hajj | `APPROVED` and `COMPLETED` leave, also still to come, and `PENDING_CANCELLATION` (the leave balance counts it as used too). Leave that crosses the edge of the period counts with its working days inside it; the table then shows "4 of 8" |
+| Attendance (Late) | **Late time and late days are both shown** (your decision); "Rank by" chooses which one ranks | The rule of the dashboard's "Late Attendance" box (`AttendanceService::lateLogs`, now shared): minutes after 9:00 for clock-ins after 9:15 |
+
+- Everyone is listed, also with zero. Equal totals share a rank and the next one skips (1, 1, 3). When nobody has anything, a message is shown instead.
+- **Click a bar:** that person's records of the same type and period appear in a table below the chart, with totals (leave: per type). Bar and table come from the same records, so they always agree. The table stays open when the type or period changes.
+- The Claim total can differ from Performance Summary, which counts every approved cash advance with the amount requested.
+
+Files: `TeamRankingService`, `team/_ranking`, `team-ranking.js` (new); `TeamController` (`ranking`, route `team.ranking`), `AttendanceService`, `PerformanceService` (`mayView` replaces `scopeFor`), `Admin/PerformanceController`, `Api/StaffByDeptController`, `partials/sidebar`, `team/index`.
+
+Tests: `TeamRankingTest` (7) is new; one access test in `PerformanceAndAiTest` was rewritten and the one for the HOD's own figures there removed with that access. 325 tests pass. In a browser (Edge, separate database, made-up staff): all three types, the three times, both late rankings, click and hover, an empty period, an HOD without staff, the CEO, and phone width.
+
+## Admin: security e-mails and My Profile (28 December 2026)
+
+**Asked for by you; no Java original.** Modules 8, 12, 13 and 19. **No database change:** the address is `super_admins.email`, a column that already existed.
+
+### Who is e-mailed
+
+| What happens | HOD | Staff member | Superadmin and HR Admin |
+| --- | --- | --- | --- |
+| An approved leave or claim is amended | Yes | Yes, also in the app | Yes |
+| A holiday change is applied to existing leave | Yes, one e-mail per HOD with all of their staff | In the app only, as before | Yes |
+| Attendance or activity amended; attendance correction, CEO request, bank or statutory change decided | – | As before | Yes |
+| Registration approved; account enabled or disabled; role or supervisor changed; authenticator reset | – | As before | Yes |
+| Holiday, leave balance, carry-forward or reconciliation changed | – | As before | Yes |
+| Payslips or EA forms uploaded | – | As before | Yes, one per upload with the names |
+| Notification e-mail, password or authenticator of an admin account changed | – | – | Yes, and the old address |
+
+- **"HOD" is whoever decides that person's requests** (`ApproverRules`): the supervisor; for staff without one, the CEO; for the CEO, HR Admin.
+- The amendment e-mails show old and new values and the reason. `audit_logs` gets the same (`AMEND`), because the record itself keeps only the new values.
+- **Two versions (your decision):** subjects start with `[Superadmin]` or `[HR Admin]`. The text differs for an action done with the reader's own kind of account ("If you do not recognise it, change your password"), and the button opens a page that role can use. One person holding both accounts with one address gets both e-mails; two accounts of the same role with one address get one.
+- Sent immediately, also to the person who did it. Nothing is sent when nothing changed. A failed e-mail never undoes the action.
+- Bank account and statutory numbers and payslip files are never in an e-mail.
+- An HOD's or the CEO's own approvals are not reported: they do not happen in the admin portal.
+
+### My Profile (`/admin/profile`)
+
+Opened with the name at the bottom of the admin menu. Superadmin and HR Admin, own account only.
+
+**Layout changed the same day on your request:** three buttons under the account box, "Notification Email", "Reset Password" and "Authenticator Setting"; only the chosen one is on the page. Each has its own address (`/admin/profile/email`, `/password`, `/authenticator`); `/admin/profile` opens the first.
+
+- **Notification e-mail.** Any address; several accounts may share one. Needs the authenticator code. The old address is told, with the new one masked.
+- **Only a saved address receives anything.** The accounts hold made-up addresses, so each admin must save theirs once, even if it is already right. Until then a yellow bar on every admin page reminds them. "Saved" is read from `audit_logs` (`NOTIFICATION_EMAIL_SET`): **do not empty that table.**
+- **Password.** Current password, the rules of the staff password (14 characters, …) and the code. Five wrong current passwords block it for a minute. Someone already signed in elsewhere stays signed in until their session ends (2 hours without activity).
+- **Move to a new phone.** The code of the old phone, then a new QR code. The old phone works until the new one is connected. For a lost phone there is still `php artisan hrms:reset-authenticator <username>`.
+- A Superadmin who comes in through the staff login has no admin account, so the page only explains that.
+
+### Also changed
+
+- **No e-mail address is fixed in the code any more:** `hr@glosev.com` (the last resort of `RecipientResolver`, from Java) is replaced by the admins' addresses. The CEO's requests go to the HR Admins who saved an address; if nobody has, to all HR Admin accounts, as before.
+- S6: the action `admin.approvals.attendance.amend`, which no page uses, wrote an admin id into a column that points at `users`; it stores NULL now.
+
+Files: `AdminActionNotifier`, `AmendmentNotifier`, `AdminProfileService`, `Admin/ProfileController`, `admin/profile`, `admin/partials/authenticator-code`, `admin/partials/profile-error`, `partials/admin/email-reminder` (new); `AdminApprovalService`, `HolidayManagementService`, `AuthenticatorService`, `PasswordService` (password rules, moved from `AuthController`), `RecipientResolver`, `EmailService` (`rows`), `LeaveBalanceService`, `Admin/ApprovalController`, `Admin/DashboardController`, `Admin/UserController`, `Admin/ManageLeaveController`, `Admin/LeaveBalanceController`, `Admin/PayslipController`, `ApprovalController`, `AttendanceController`, `AuthController`, `layouts/admin`, `partials/admin/sidebar`, `routes/web.php`.
+
+Tests: `AdminNotificationsTest` (10) and `AdminProfileTest` (8) are new. 343 tests pass. In a browser (Edge, separate database, made-up people): the reminder, the page, a wrong code, saving the address, the password, the new phone, signing in with both, phone width, one address on two accounts, and the 16 e-mails of these steps with a leave and a claim amendment. **Not checked:** real e-mail delivery.
+
 ## Open questions
 
 | # | Question | Suggested answer |
@@ -1652,6 +1929,8 @@ Tests: `PayoutBlockTest` (6): block with remark, notice and e-mail; remark requi
 | Q10 | What should "KPI" cover? | The performance dashboard and AI insights; no new scoring |
 | Q11 | Are the duplicate JSPs (`claim/claim.jsp`, `finance_payouts.jsp`, both `audit_amendments.jsp`) dead? | Do not port them |
 | Q12 | Are existing bookmarked URLs required? | Keep the short paths; redirect the `.jsp` ones |
+| Q21 | An authenticator app (Google or Microsoft) is to replace the e-mailed activation code. Where is the QR code shown, and when is a code asked for? | **Answered (2026-12-26):** on a page behind a link in the approval e-mail; a code at every sign-in, including the admin portal. Built, see "Authenticator app" |
+| Q22 | Approving a forgotten clock-out on the admin Approvals page always sets the day to `PRESENT` (B14), even when the clock-in was after 09:15, so its late time leaves the "Late Attendance" total. The approve button on the Team page keeps `LATE`. Which one is right? | **Answered (2026-12-26):** keep `LATE` in both. Done, see "Dashboard: late attendance box" |
 
 ## Encrypted uploaded files (B24, files)
 

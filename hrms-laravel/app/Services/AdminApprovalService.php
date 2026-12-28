@@ -34,6 +34,8 @@ class AdminApprovalService
     public function __construct(
         private NotificationService $notifications,
         private EmailService $email,
+        private AmendmentNotifier $amendments,
+        private AdminActionNotifier $adminLog,
         private AttendanceService $attendance,
     ) {}
 
@@ -88,7 +90,7 @@ class AdminApprovalService
             ->join('roles as r', 'u.role_id', '=', 'r.id')
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->selectRaw('c.id, c.user_id, u.full_name AS employee_name, d.name AS department_name, c.claim_type, c.amount, c.remarks, c.status,
-                c.receipt_url, c.purchase_date, c.proposed_date, c.origin, c.destination, c.location, c.total_distance,
+                c.receipt_url, c.purchase_date, c.proposed_date, c.origin, c.destination, c.location, c.total_distance, c.trip_type, c.trip_breakdown,
                 c.created_at, c.last_amended_by, c.last_amended_at, c.amendment_reason, c.block_reason, c.blocked_at');
         if ($ceoOnly) {
             $query->whereRaw($this->ceoCondition());
@@ -103,7 +105,7 @@ class AdminApprovalService
         };
 
         $claims = $query->orderByDesc('c.id')->get();
-        $claims->load('tolls');
+        $claims->load(['tolls', 'advance']);
         $claims->filter(fn (Claim $claim) => strcasecmp((string) $claim->claim_type, 'PURCHASE') === 0)->load('items');
 
         return $claims;
@@ -285,17 +287,21 @@ class AdminApprovalService
             return false;
         }
 
-        $finalIn = $requestedIn ?? ($row->clock_in_time ? Carbon::parse($row->clock_in_time) : null);
+        // The page sends the clock-in without its seconds. The same minute is no change, so 09:15:30 stays late.
+        $clockIn = $row->clock_in_time ? Carbon::parse($row->clock_in_time) : null;
+        $finalIn = $requestedIn === null || $clockIn?->isSameMinute($requestedIn) ? $clockIn : $requestedIn;
         $finalOut = $requestedOut ?? ($row->proposed_clock_out ? Carbon::parse($row->proposed_clock_out) : ($row->clock_out_time ? Carbon::parse($row->clock_out_time) : null));
         $hours = $finalIn && $finalOut && $finalOut->getTimestamp() > $finalIn->getTimestamp()
             ? round(($finalOut->getTimestamp() - $finalIn->getTimestamp()) / 3600, 2) : 0;
 
         try {
-            // B14 fixed: the status column has no APPROVED value. An approved missed punch becomes PRESENT, any other status is kept.
+            // B14 fixed: the status column has no APPROVED value. An approved missed punch becomes LATE or PRESENT by its
+            // clock-in (always PRESENT until 2026-12-26, changed on request), any other status is kept.
             $done = DB::update(
-                "UPDATE attendance_logs SET clock_in_time = ?, clock_out_time = ?, total_hours = ?, status = IF(status = 'MISSED_PUNCH', 'PRESENT', status), correction_requested = 0,
+                "UPDATE attendance_logs SET clock_in_time = ?, clock_out_time = ?, total_hours = ?, status = IF(status = 'MISSED_PUNCH', ?, status), correction_requested = 0,
                     last_amended_by = ?, last_amended_at = NOW(), amendment_reason = ? WHERE id = ?",
-                [$finalIn?->format('Y-m-d H:i:s'), $finalOut?->format('Y-m-d H:i:s'), $hours, $this->userIdOrNull($adminUserId),
+                [$finalIn?->format('Y-m-d H:i:s'), $finalOut?->format('Y-m-d H:i:s'), $hours,
+                    $finalIn ? $this->attendance->statusFor($finalIn) : 'PRESENT', $this->userIdOrNull($adminUserId),
                     $remarks !== null && trim($remarks) !== '' ? trim($remarks) : 'Approved attendance amendment', $logId]
             ) > 0;
         } catch (QueryException $e) {
@@ -503,19 +509,21 @@ class AdminApprovalService
         $splitter = app(EmergencyLeaveSplit::class);
 
         $owner = (int) DB::scalar('SELECT user_id FROM leave_requests WHERE id = ?', [$leaveId]);
+        $before = null;
 
         try {
-            return DB::transaction(function () use ($owner, $balances, $splitter, $leaveId, $adminId, $newType, $start, $end, $newDays, $remarks, $reason, &$split, $allowOverBalance) {
+            $done = DB::transaction(function () use ($owner, $balances, $splitter, $leaveId, $adminId, $newType, $start, $end, $newDays, $remarks, $reason, &$split, &$before, $allowOverBalance) {
                 DB::table('users')->where('id', $owner)->lockForUpdate()->value('id');
                 $newYear = (int) substr($start, 0, 4);
                 if ($owner > 0 && str_starts_with(strtoupper((string) $newType), 'E')) {
                     $splitter->lockBalances($owner, $newYear);
                 }
 
-                $row = DB::selectOne('SELECT user_id, leave_type, total_days, status, start_date FROM leave_requests WHERE id = ? FOR UPDATE', [$leaveId]);
+                $row = DB::selectOne('SELECT id, user_id, leave_type, total_days, status, start_date, end_date, remarks FROM leave_requests WHERE id = ? FOR UPDATE', [$leaveId]);
                 if ($row === null || strcasecmp((string) $row->status, 'APPROVED') !== 0) {
                     return false;
                 }
+                $before = $row;
                 app(LeaveService::class)->requireFreeDates($owner, $start, $end, $leaveId, true);
                 // An unknown new type becomes AL, as before.
                 try {
@@ -554,6 +562,7 @@ class AdminApprovalService
                 if ($split !== null) {
                     $this->notifications->create($userId, 'LEAVE_AMENDED', 'Emergency Leave updated', $split->describe());
                 }
+                $this->auditAmendment('LEAVE', 'leave_requests', $row, ['leave_type', 'start_date', 'end_date', 'total_days', 'remarks'], $reason);
 
                 return true;
             });
@@ -564,19 +573,47 @@ class AdminApprovalService
 
             return false;
         }
+        if ($done) {
+            $this->amendments->leave($before, $reason, $split); // new (28 Dec 2026): HOD, staff member and admins are e-mailed
+        }
+
+        return $done;
     }
 
+    /** New (28 Dec 2026): the record keeps only the new values, so the old ones are kept here, also when no e-mail arrives. */
+    private function auditAmendment(string $entity, string $table, object $before, array $columns, string $reason): void
+    {
+        $after = DB::table($table)->where('id', $before->id)->first();
+        $list = fn (object $row) => implode('; ', array_map(fn ($c) => $c.'='.($row->$c ?? ''), $columns));
+        DB::table('audit_logs')->insert(['entity_type' => $entity, 'entity_id' => $before->id, 'action' => 'AMEND', 'user_id' => $before->user_id,
+            'performed_by' => $this->adminLog->actorLabel(), 'details' => 'old: '.$list($before).' | new: '.$list($after).' | reason: '.trim($reason)]);
+    }
+
+    /** @throws \LogicException when the claim is a cash advance whose money was already transferred (its message is shown) */
     public function amendClaim(int $claimId, int $adminId, ?string $newType, string $amount, ?string $date, string $remarks, string $reason): bool
     {
         if ($claimId <= 0 || ! ClaimService::positive($amount) || trim($reason) === '') {
             return false;
         }
 
+        $before = null;
         try {
-            return DB::transaction(function () use ($claimId, $adminId, $newType, $amount, $date, $remarks, $reason) {
-                $status = DB::selectOne('SELECT status FROM claims WHERE id = ? FOR UPDATE', [$claimId])?->status;
+            $done = DB::transaction(function () use ($claimId, $adminId, $newType, $amount, $date, $remarks, $reason, &$before) {
+                $before = DB::selectOne('SELECT id, user_id, status, claim_type, amount, purchase_date, remarks FROM claims WHERE id = ? FOR UPDATE', [$claimId]);
+                $status = $before?->status;
                 if ($status === null || ! in_array(strtoupper($status), ['APPROVED', 'AWAITING_PAYOUT', 'COMPLETED'], true)) {
                     return false;
+                }
+
+                // New (28 Dec 2026): what Finance transferred is a fact, and the difference is calculated from it.
+                $claim = Claim::with('advance')->findOrFail($claimId);
+                if ($claim->isAdvance() && $claim->advance !== null) {
+                    if (! in_array(strtoupper((string) $newType), ['ADVANCE', 'CASH_ADV'], true)) {
+                        throw new \LogicException('A cash advance cannot be changed into another type of claim.');
+                    }
+                    if ($claim->advance->paid_at !== null && bccomp($amount, (string) $claim->amount, 2) !== 0) {
+                        throw new \LogicException('The amount of a cash advance cannot be amended after Finance has transferred it.');
+                    }
                 }
 
                 // A type outside the claim_type list is refused by the database (Java: the update fails).
@@ -585,14 +622,24 @@ class AdminApprovalService
                      WHERE id = ? AND status IN ('APPROVED', 'AWAITING_PAYOUT', 'COMPLETED')",
                     [$newType, $amount, $date, $remarks, $adminId > 0 ? $adminId : null, trim($reason), $claimId]
                 );
+                if ($rows > 0) {
+                    $this->auditAmendment('CLAIM', 'claims', $before, ['claim_type', 'amount', 'purchase_date', 'remarks'], $reason);
+                }
 
                 return $rows > 0;
             });
+        } catch (\LogicException $e) {
+            throw $e;
         } catch (Throwable $e) {
             report($e);
 
             return false;
         }
+        if ($done) {
+            $this->amendments->claim($before, $reason); // new (28 Dec 2026): HOD, staff member and admins are e-mailed
+        }
+
+        return $done;
     }
 
     /**

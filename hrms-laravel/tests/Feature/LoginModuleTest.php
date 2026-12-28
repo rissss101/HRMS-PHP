@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Tests\LocalDatabaseTestCase;
 
 class LoginModuleTest extends LocalDatabaseTestCase
@@ -71,7 +71,11 @@ class LoginModuleTest extends LocalDatabaseTestCase
     public function test_redirects_after_login(): void
     {
         $this->signIn($this->staff(['is_onboarded' => 0]))->assertRedirect(route('onboarding.show'));
-        $this->signIn($this->staff(['role_id' => 5]))->assertRedirect(route('admin.dashboard'));
+
+        $super = $this->staff(['role_id' => 5]);
+        $key = $this->connectApp($super);
+        $this->signIn($super)->assertRedirect(route('auth.authenticator'));
+        $this->post(route('auth.authenticator.confirm'), ['code' => $this->appCode($key)])->assertRedirect(route('admin.dashboard'));
         $this->get('/admin/dashboard')->assertOk()->assertSee('Superadmin Console');
         $this->post('/admin/logout')->assertRedirect(route('admin.login'));
         $this->assertGuest('web');
@@ -92,8 +96,10 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $admin = $this->admin();
         $this->signIn($this->staff());
 
+        $key = $this->connectApp($admin);
         $this->post('/admin/login', ['username' => $admin->username, 'password' => self::PASSWORD])
-            ->assertRedirect(route('admin.dashboard'));
+            ->assertRedirect(route('admin.authenticator'));
+        $this->post(route('admin.authenticator.confirm'), ['code' => $this->appCode($key)])->assertRedirect(route('admin.dashboard'));
         $this->get('/admin/dashboard')->assertOk()->assertSee('HR Admin Portal')->assertSee('Upload Payslips');
 
         $this->post('/admin/logout')->assertRedirect(route('admin.login'));
@@ -112,7 +118,12 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $cases = [
             'Passwords do not match.' => ['confirmPassword' => 'other'],
             'Only @glosev.com emails are allowed.' => ['email' => 'someone@gmail.com'],
-            'Password must contain at least one uppercase letter.' => ['password' => 'abcdef1!x', 'confirmPassword' => 'abcdef1!x'],
+            // One password per rule, each breaking only that rule (2026-12-26: 14 characters, 2 numbers, 2 special characters).
+            'Password must be at least 14 characters long.' => ['password' => 'Abcdefghi12!@', 'confirmPassword' => 'Abcdefghi12!@'],
+            'Password must contain at least one uppercase letter.' => ['password' => 'abcdefghij12!@', 'confirmPassword' => 'abcdefghij12!@'],
+            'Password must contain at least one lowercase letter.' => ['password' => 'ABCDEFGHIJ12!@', 'confirmPassword' => 'ABCDEFGHIJ12!@'],
+            'Password must contain at least 2 numbers (0–9).' => ['password' => 'Abcdefghijk1!@', 'confirmPassword' => 'Abcdefghijk1!@'],
+            'Password must contain at least 2 special characters (!@#$%...).' => ['password' => 'Abcdefghijk12!', 'confirmPassword' => 'Abcdefghijk12!'],
             'Invalid role selection. Please choose Staff or Supervisor.' => ['roleId' => '3'],
             'Intern duration must be between 2 and 6 months.' => ['employmentType' => 'Intern', 'internDuration' => '7'],
         ];
@@ -124,6 +135,23 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $this->assertDatabaseMissing('users', ['email' => $valid['email']]);
     }
 
+    public function test_the_register_form_lists_every_password_rule(): void
+    {
+        $page = $this->get('/auth?view=register')->assertOk()->assertSee('At least 14 characters');
+
+        foreach (['length', 'uppercase', 'lowercase', 'number', 'special', 'notCommon'] as $rule) {
+            $page->assertSee('id="pwCheck-'.$rule.'"', false);
+        }
+    }
+
+    /** The rule is for new passwords: staff who still have a shorter one can sign in. */
+    public function test_an_existing_shorter_password_still_signs_in(): void
+    {
+        $user = $this->staff(['password_hash' => base64_encode(hash('sha256', 'Abcdef1!x', true))]);
+
+        $this->signIn($user, 'Abcdef1!x')->assertRedirect(route('dashboard'));
+    }
+
     public function test_register_then_activate(): void
     {
         $email = 'phpunit.new@glosev.com';
@@ -132,21 +160,18 @@ class LoginModuleTest extends LocalDatabaseTestCase
             'email' => $email, 'password' => self::PASSWORD, 'confirmPassword' => self::PASSWORD,
             'fullName' => 'New Person', 'roleId' => '1', 'departmentId' => '4', 'employmentType' => 'Permanent',
             'phone' => '0100000000', 'address' => 'Test address',
-        ])->assertSessionHas('message', 'Registration submitted. After the Super Admin approves it, an activation code will be sent to your email.');
+        ])->assertSessionHas('message', 'Registration submitted. After the Super Admin approves it, an activation link will be sent to your email.');
 
         $user = User::where('email', $email)->firstOrFail();
         $this->assertSame('DISABLED', $user->account_status);
         $this->assertSame(10001, (int) $user->manager_id); // the Technical department's supervisor
-        $this->assertSame(User::AWAITING_APPROVAL, $user->activation_code); // no code before the approval
+        $this->assertSame(User::AWAITING_APPROVAL, $user->activation_code);
+        Mail::assertNothingSent(); // no link before the approval
 
         $this->assertNull(app(\App\Services\UserRegistrationService::class)->approve($user->id));
-        $user->refresh();
-        $this->assertMatchesRegularExpression('/^\d{6}$/', $user->activation_code);
-
-        $this->post('/auth/activate', ['email' => $email, 'code' => 'wrong'])->assertSessionHas('error', 'Invalid activation code.');
-        $this->post('/auth/activate', ['email' => $email, 'code' => $user->activation_code])
-            ->assertSessionHas('message', 'Account activated successfully. You may now log in.');
+        $this->activateWithApp($user)->assertSessionHas('message', 'Account activated successfully. You may now log in.');
         $this->assertSame('ENABLED', $user->fresh()->account_status);
+        $this->assertNull($user->fresh()->activation_code);
     }
 
     public function test_files_need_login_and_cannot_leave_the_folder(): void

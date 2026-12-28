@@ -325,6 +325,10 @@
                     <form id="clockOutForm" action="{{ route('attendance.clockOut') }}" method="POST" class="space-y-4">
                         @csrf
                         <input type="hidden" name="action" value="clockOut" />
+                        @if ($todayLog->mode() === 'OFFICE')
+                        <input type="hidden" name="lat" id="clockOutLat" value="" />
+                        <input type="hidden" name="lng" id="clockOutLng" value="" />
+                        @endif
 
                         <div class="space-y-2">
                             <div class="flex items-center justify-between text-xs">
@@ -337,13 +341,25 @@
                             </div>
                         </div>
 
+                        @if ($todayLog->mode() === 'OFFICE')
+                        <!-- Geolocation Status Badge, as in the clock-in form (new on request, 28 December 2026; not in Java) -->
+                        <div class="flex items-center justify-between text-xs text-gray-600 bg-white p-2.5 rounded-lg border border-gray-200">
+                            <div class="flex items-center gap-1.5 truncate">
+                                <span class="material-symbols-outlined text-primary text-base shrink-0" id="geoIcon">my_location</span>
+                                <span id="realLocationName" class="location-display-text truncate">Fetching location...</span>
+                            </div>
+                            <button type="button" onclick="fetchAttendanceLocation()" class="text-primary hover:underline font-semibold shrink-0 ml-2">Retry</button>
+                        </div>
+                        <p class="text-[11px] text-gray-500">You clocked in as Office, so you can only clock out at an office location.</p>
+                        @endif
+
                         <!-- Early Departure Remark Prompt -->
                         <div id="earlyRemarkContainer" class="{{ $isBeforeShiftEnd ? '' : 'hidden' }}">
                             <label class="block text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
                                 <span class="material-symbols-outlined text-sm">info</span>
                                 Early Departure Reason (Before 06:00 PM)
                             </label>
-                            <input type="text" name="remarks" id="clockOutRemarks" placeholder="e.g., Early client visit / Medical appointment"
+                            <input type="text" name="remarks" id="clockOutRemarks" value="{{ old('remarks') }}" placeholder="e.g., Early client visit / Medical appointment"
                                    class="w-full text-base sm:text-xs rounded-lg border-amber-300 focus:border-amber-500 focus:ring-amber-500 bg-amber-50/40 p-2.5" />
                         </div>
 
@@ -810,17 +826,20 @@
 ════════════════════════════════════════════════════════════════════ -->
 <script>
     // ── Task 3: Bulletproof Geolocation & Reverse Geocoding ──
-    function fetchAttendanceLocation() {
+    // done (optional) runs once the position is known or could not be read.
+    function fetchAttendanceLocation(done) {
+        const finished = typeof done === 'function' ? done : function() {};
         const displaySpan = document.querySelector('.location-display-text') || document.getElementById('realLocationName') || document.getElementById('locationDisplay');
         if (displaySpan) displaySpan.innerText = "Fetching location...";
 
-        ['clockInLat', 'clockInLng'].forEach(function(id) {
+        ['clockInLat', 'clockInLng', 'clockOutLat', 'clockOutLng'].forEach(function(id) {
             const input = document.getElementById(id);
             if (input) input.value = '';
         });
 
         if (!navigator.geolocation) {
             updateLocationUI("Location Access Required");
+            finished();
             return;
         }
 
@@ -829,8 +848,8 @@
                 const lat = position.coords.latitude;
                 const lng = position.coords.longitude;
 
-                const latInput = document.getElementById('clockInLat');
-                const lngInput = document.getElementById('clockInLng');
+                const latInput = document.getElementById('clockInLat') || document.getElementById('clockOutLat');
+                const lngInput = document.getElementById('clockInLng') || document.getElementById('clockOutLng');
                 if (latInput) latInput.value = Number(lat).toFixed(7);
                 if (lngInput) lngInput.value = Number(lng).toFixed(7);
 
@@ -853,10 +872,12 @@
                     console.error("Geocoding failed safely:", error);
                     updateLocationUI("Location Verified (Maps API Offline)");
                 }
+                finished();
             },
             function(error) {
                 console.error("Geolocation permission denied or failed:", error);
                 updateLocationUI("Location Access Required");
+                finished();
             },
             { enableHighAccuracy: true, timeout: 10000 }
         );
@@ -921,6 +942,21 @@
         if (btn) btn.disabled = true;
         document.getElementById('clockInForm').submit();
     }
+
+    // Office clock-out: the page may have been open since the morning, so the position is read again when the button is pressed.
+    (function() {
+        const form = document.getElementById('clockOutForm');
+        if (!form || !document.getElementById('clockOutLat')) return;
+
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+            const btn = form.querySelector('button[type="submit"]');
+            if (btn.disabled) return;
+            btn.disabled = true;
+            btn.textContent = 'Checking your location...';
+            fetchAttendanceLocation(function() { form.submit(); });
+        });
+    })();
 
     // ── Correction Modal Controls ──
     function openCorrectionModal(id, dateStr, clockInStr) {

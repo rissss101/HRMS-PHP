@@ -13,7 +13,7 @@ return [
     | Only addresses on these domains may register. Set ALLOWED_EMAIL_DOMAINS
     | in .env as a comma-separated list, e.g. "glosev.com,gmail.com".
     | This applies to registration only, not to logging in. A new registration
-    | also needs the Superadmin's approval before its activation code is sent.
+    | also needs the Superadmin's approval before its activation link is sent.
     |
     */
 

@@ -12,15 +12,14 @@ use Throwable;
 
 /*
  * Replaces: hrms-java/.../controller/api/StaffByDeptController.java (/api/staffByDept, /api/admin/staffByDept).
- * JSON keys are the Java ones (id, name, departmentId, department). It serves the performance page, so it has the same access and scope (P10).
+ * JSON keys are the Java ones (id, name, departmentId, department). It serves the performance page, so it has the same access (P10).
  */
 class StaffByDeptController extends Controller
 {
     public function index(Request $request, PerformanceService $performance, AdminContext $admins): JsonResponse
     {
         $headers = ['Cache-Control' => 'no-store'];
-        $scope = $performance->scopeFor($admins->current(), auth('web')->user());
-        if ($scope === false) {
+        if (! $performance->mayView($admins->current(), auth('web')->user())) {
             return response()->json(['error' => 'Access denied.'], 403, $headers);
         }
         $input = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : null;
@@ -43,24 +42,20 @@ class StaffByDeptController extends Controller
                 }
             }
 
-            return response()->json($this->staff($param, $scope), 200, $headers);
+            return response()->json($this->staff($param), 200, $headers);
         } catch (Throwable) {
             return response()->json(['error' => 'Could not load the list.'], 500, $headers);
         }
     }
 
     /** @return array<int, array{id: int, name: string, departmentId: int, department: string}> */
-    private function staff(?string $param, ?int $managerId): array
+    private function staff(?string $param): array
     {
         $isAll = $param === null || strtoupper(trim($param)) === 'ALL' || trim($param) === '0';
         $sql = "SELECT u.id, u.full_name, COALESCE(u.department_id, 0) AS dept_id, COALESCE(d.name, '-') AS dept_name
                 FROM users u LEFT JOIN departments d ON d.id = u.department_id
                 WHERE u.account_status IN ('ENABLED', 'ACTIVE') ";
         $bindings = [];
-        if ($managerId !== null) {
-            $sql .= ' AND u.manager_id = ? ';
-            $bindings[] = $managerId;
-        }
 
         if (! $isAll) {
             $clean = trim($param);

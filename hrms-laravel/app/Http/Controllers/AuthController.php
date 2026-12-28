@@ -4,12 +4,15 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\AdminContext;
+use App\Services\AuthenticatorService;
 use App\Services\LoginThrottle;
+use App\Services\PasswordResetService;
 use App\Services\PasswordService;
 use App\Services\UserRegistrationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -19,21 +22,12 @@ use Throwable;
 // Replaces: hrms-java/.../controller/AuthController.java and web/auth.jsp (server part)
 class AuthController extends Controller
 {
-    /** Mirrors COMMON_PASSWORDS in public/assets/js/auth.js. */
-    private const PASSWORD_BLACKLIST = [
-        'password', 'password1', 'password12', 'password123',
-        'admin', 'admin123', 'admin1234',
-        'qwerty', 'qwert', 'qwerty123',
-        '123456', '1234567', '12345678', '123456789',
-        'letmein', 'welcome', 'iloveyou', 'monkey',
-        'dragon', 'master', 'sunshine', 'princess',
-        'glosev', 'glosev123', 'hrms', 'hrms123',
-    ];
-
     public function __construct(
         private PasswordService $passwords,
         private LoginThrottle $throttle,
         private UserRegistrationService $registration,
+        private PasswordResetService $resets,
+        private AuthenticatorService $authenticators,
     ) {}
 
     public function show(Request $request): View
@@ -41,13 +35,10 @@ class AuthController extends Controller
         // A query value wins, so old links such as auth.jsp?message=... still work.
         $value = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : session($key);
 
-        return view('auth.index', [
+        return $this->page([
             'errorMsg' => $value('error'),
             'successMsg' => $value('message'),
             'view' => $value('view'),
-            'activeEmail' => $value('email'),
-            'departments' => DB::table('departments')->orderBy('name')->pluck('name', 'id'),
-            'domains' => config('hrms.allowed_email_domains'),
         ]);
     }
 
@@ -74,6 +65,52 @@ class AuthController extends Controller
             $user->forceFill(['password_hash' => $this->passwords->make($password)])->save();
         }
 
+        if ($this->authenticators->isRequired($user)) {
+            $this->authenticators->startSignIn($user);
+
+            return redirect()->route('auth.authenticator');
+        }
+
+        return $this->signIn($request, $user);
+    }
+
+    /** New on request (2026-12-26): the second step of signing in, the code of the authenticator app (or its first set-up). */
+    public function showAuthenticator(): Response|RedirectResponse
+    {
+        if (! $user = $this->authenticators->waitingUser()) {
+            return $this->signInAgain();
+        }
+
+        return $this->private(response($this->page([
+            'errorMsg' => session('error'),
+            'authenticator' => $this->authenticators->signInForm($user)
+                + ['action' => route('auth.authenticator.confirm'), 'submit' => 'Sign In'],
+        ])));
+    }
+
+    public function confirmAuthenticator(Request $request): RedirectResponse
+    {
+        if (! $user = $this->authenticators->waitingUser()) {
+            return $this->signInAgain();
+        }
+
+        if ($error = $this->authenticators->confirmSignIn($user, $this->text($request, 'code'))) {
+            return redirect()->route('auth.authenticator')->with('error', $error);
+        }
+
+        return $this->signIn($request, $user);
+    }
+
+    /** Nobody is waiting to enter a code: already signed in (e.g. the Back button), or the 15 minutes are over. */
+    private function signInAgain(): RedirectResponse
+    {
+        return Auth::guard('web')->check()
+            ? redirect()->route('dashboard')
+            : $this->back(['error' => 'Your sign-in has expired. Please sign in again.']);
+    }
+
+    private function signIn(Request $request, User $user): RedirectResponse
+    {
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
         $request->session()->forget(AdminContext::VIA_STAFF);
@@ -127,7 +164,7 @@ class AuthController extends Controller
             return $fail('Only @'.implode(' or @', $domains).' emails are allowed.');
         }
 
-        if ($error = $this->passwordError($password)) {
+        if ($error = PasswordService::ruleError($password)) {
             return $fail($error);
         }
 
@@ -181,34 +218,44 @@ class AuthController extends Controller
             return $fail('Registration failed.');
         }
 
-        // Changed on request (2026-12-21): Java e-mailed the code here. Now the Superadmin approves the registration first
-        // (UserRegistrationService::approve sends the code).
+        // Changed on request (2026-12-21): Java e-mailed an activation code here. Now the Superadmin approves the registration
+        // first (UserRegistrationService::approve e-mails the activation link).
         return $this->back([
-            'message' => 'Registration submitted. After the Super Admin approves it, an activation code will be sent to your email.',
+            'message' => 'Registration submitted. After the Super Admin approves it, an activation link will be sent to your email.',
         ]);
     }
 
-    public function activate(Request $request): RedirectResponse
+    /**
+     * The page behind the e-mailed activation link. Changed on request (2026-12-26): Java asked for the e-mailed code; now the
+     * new user connects an authenticator app by scanning a QR code.
+     */
+    public function showActivate(Request $request, int $user): Response|RedirectResponse
     {
-        $email = $this->text($request, 'email');
-        $retry = fn (string $message) => $this->back(['view' => 'activate', 'email' => $email, 'error' => $message]);
-
-        if ($blocked = $this->throttle->blockedMessage('activate', $email)) {
-            return $retry($blocked);
+        if (! $account = $this->registration->userFromLink($request, $user)) {
+            return $this->back(['error' => UserRegistrationService::INVALID_LINK]);
         }
 
-        if ($error = $this->registration->activate($email, $this->text($request, 'code'))) {
-            $this->throttle->failed('activate', $email);
+        return $this->private(response($this->page([
+            'errorMsg' => session('error'),
+            'authenticator' => $this->authenticators->setUpForm($account)
+                + ['action' => $request->getRequestUri(), 'submit' => 'Activate Account'],
+        ])));
+    }
 
-            return $retry($error);
+    public function activate(Request $request, int $user): RedirectResponse
+    {
+        if (! $account = $this->registration->userFromLink($request, $user)) {
+            return $this->back(['error' => UserRegistrationService::INVALID_LINK]);
         }
 
-        $this->throttle->clear('activate', $email);
+        if ($error = $this->registration->activate($account, $this->text($request, 'code'))) {
+            return $this->sameLink($request, $error);
+        }
 
         try {
             Mail::raw(
                 'Congratulations! Your Glosev HRMS account has been successfully activated. You may now log in to the portal and access your dashboard.',
-                fn ($mail) => $mail->to($email)->subject('Glosev HRMS Registration Successful')
+                fn ($mail) => $mail->to($account->email)->subject('Glosev HRMS Registration Successful')
             );
         } catch (Throwable $e) {
             report($e);
@@ -217,10 +264,95 @@ class AuthController extends Controller
         return $this->back(['message' => 'Account activated successfully. You may now log in.']);
     }
 
-    /** The "forgot password" panel has no server side in Java either. */
-    public function forgot(): RedirectResponse
+    /**
+     * New (2026-12-23): Java's forgot password panel had no server side. E-mails a reset link (PasswordResetService).
+     * The answer is the same whether or not the address has an account, so nobody can use the form to find out.
+     */
+    public function forgot(Request $request): RedirectResponse
     {
-        return $this->back(['error' => 'Invalid action']);
+        $email = trim((string) $this->text($request, 'email'));
+        $retry = fn (string $message) => $this->back(['view' => 'forgot', 'error' => $message]);
+
+        if ($email === '' || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            return $retry('Please enter a valid email address.');
+        }
+
+        // Counted per IP address (no e-mail in the key): 5 requests a minute, whatever addresses they name.
+        if ($blocked = $this->throttle->blockedMessage('forgot', null)) {
+            return $retry($blocked);
+        }
+
+        $this->throttle->failed('forgot', null);
+        $this->resets->sendLink($email);
+
+        return $this->back([
+            'message' => 'If an active account uses that email, a password reset link has been sent to it. The link expires in '
+                .$this->resets->minutes().' minutes.',
+        ]);
+    }
+
+    /** The page behind the e-mailed link. It opens only with a valid, unexpired, unused link. */
+    public function showReset(Request $request, int $user): Response|RedirectResponse
+    {
+        if (! $account = $this->resets->userFromLink($request, $user)) {
+            return $this->back(['view' => 'forgot', 'error' => PasswordResetService::INVALID_LINK]);
+        }
+
+        return $this->private(response($this->page([
+            'errorMsg' => session('error'),
+            'resetAction' => $request->getRequestUri(),
+            'resetEmail' => $account->email,
+        ])));
+    }
+
+    /** Saves the new password. The link is checked again, and the rules are those of registration. */
+    public function reset(Request $request, int $user): RedirectResponse
+    {
+        if (! $account = $this->resets->userFromLink($request, $user)) {
+            return $this->back(['view' => 'forgot', 'error' => PasswordResetService::INVALID_LINK]);
+        }
+
+        $password = $this->text($request, 'password');
+
+        if ($password === null || $password !== $this->text($request, 'confirmPassword')) {
+            return $this->sameLink($request, 'Passwords do not match.');
+        }
+
+        if ($error = PasswordService::ruleError($password)) {
+            return $this->sameLink($request, $error);
+        }
+
+        $this->resets->reset($account, $password);
+        $this->throttle->clear('login', $account->email);
+
+        return $this->back(['message' => 'Your password has been reset successfully. Please sign in with your new password.']);
+    }
+
+    /** The login page (all cards) with the given messages. */
+    private function page(array $data): View
+    {
+        return view('auth.index', $data + [
+            'departments' => DB::table('departments')->orderBy('name')->pluck('name', 'id'),
+            'domains' => config('hrms.allowed_email_domains'),
+            'errorMsg' => null,
+            'successMsg' => null,
+            'view' => null,
+            'resetAction' => null,
+            'resetEmail' => null,
+            'authenticator' => null,
+        ]);
+    }
+
+    /** Back to the page behind an e-mailed link, with a message. */
+    private function sameLink(Request $request, string $error): RedirectResponse
+    {
+        return $this->private(redirect()->to($request->getSchemeAndHttpHost().$request->getRequestUri())->with('error', $error));
+    }
+
+    /** For a page with a link's signature or an authenticator key: keep it out of caches and out of the Referer sent to other sites. */
+    private function private(Response|RedirectResponse $response): Response|RedirectResponse
+    {
+        return $response->withHeaders(['Cache-Control' => 'no-store, private', 'Referrer-Policy' => 'no-referrer']);
     }
 
     private function back(array $flash): RedirectResponse
@@ -240,18 +372,5 @@ class AuthController extends Controller
         $value = $request->input($key);
 
         return is_string($value) ? $value : null;
-    }
-
-    private function passwordError(string $password): ?string
-    {
-        return match (true) {
-            mb_strlen($password) < 8 => 'Password must be at least 8 characters long.',
-            ! preg_match('/[A-Z]/', $password) => 'Password must contain at least one uppercase letter.',
-            ! preg_match('/[a-z]/', $password) => 'Password must contain at least one lowercase letter.',
-            ! preg_match('/[0-9]/', $password) => 'Password must contain at least one number (0–9).',
-            ! preg_match('/[!@#$%^&*()\-_=+\[\]{};\':",.\/<>?\\\\|`~]/', $password) => 'Password must contain at least one special character (!@#$%...).',
-            in_array(strtolower($password), self::PASSWORD_BLACKLIST, true) => 'This password is too common. Please choose a stronger one.',
-            default => null,
-        };
     }
 }

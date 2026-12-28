@@ -34,7 +34,13 @@
         ? app(\App\Services\ClaimService::class)->mileageTotals(strtoupper((string) $c->trip_type), (string) $c->total_distance, $c->trip_breakdown, [])['amount'] : '';
     $cStatus = strtoupper($statusRaw ?: 'PENDING');
     $payoutReceipt = (string) ($c->payout_receipt_url ?? '');
-    $receiptActive = $cStatus === 'COMPLETED' && $payoutReceipt !== '';
+    // Cash advance (new, 28 Dec 2026): the slip of the transfer, the deadline and the difference
+    $advanceReceipt = (string) ($c->advance_receipt_url ?? '');
+    $awaitingTransfer = $c->isAwaitingTransfer();
+    $due = $c->isAdvance() && ! $c->hasReceipt() && in_array($cStatus, ['PENDING', 'PENDING_SV', 'APPROVED', 'INCOMPLETE'], true) ? $c->evidenceDueDate()?->format('Y-m-d') : null;
+    $difference = $c->advanceDifference();
+    $slip = $cStatus === 'COMPLETED' && $payoutReceipt !== '' ? $payoutReceipt : $advanceReceipt;
+    $receiptActive = $slip !== '';
     $receiptPending = in_array($cStatus, ['AWAITING_PAYOUT', 'APPROVED'], true)
         && ! $c->canUploadAdvanceReceipt() && ! $c->isAwaitingProposedDate();
 @endphp
@@ -47,6 +53,12 @@
                                     @if (strcasecmp($ct, 'MILEAGE') === 0 && $c->isRoundTrip())
                                         <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">Round Trip</span>
                                     @endif
+                                    @if (($legs = count($c->tripLegs())) > 0)
+                                        <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">{{ $legs + 1 }} Points</span>
+                                    @endif
+                                    @if ($c->isAdvance() && $c->advance !== null)
+                                        <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">{{ $c->advancePurposeLabel() }}</span>
+                                    @endif
                                     @if (strcasecmp($ct, 'ACCOMMODATION') === 0 && $c->location !== null && $c->location !== '')
                                         <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">{{ $c->location }}</span>
                                     @endif
@@ -58,6 +70,12 @@
                             </td>
                             <td class="py-md px-lg text-right font-semibold">
                                 RM {{ $amount }}
+                                @if ($difference !== null)
+                                    <span class="block text-[11px] font-normal text-secondary whitespace-nowrap">Used RM {{ $money($c->advance->actual_amount) }}</span>
+                                @endif
+                                @if ($difference !== null && $cStatus === 'AWAITING_PAYOUT')
+                                    <span class="block text-[11px] font-semibold whitespace-nowrap {{ $c->isBalanceOwed() ? 'text-red-700' : 'text-emerald-700' }}">{{ $c->isBalanceOwed() ? 'You return' : 'You receive' }} RM {{ ltrim($difference, '-') }}</span>
+                                @endif
                             </td>
                             <td class="py-md px-lg text-center">
                                 @if ($c->canUploadAdvanceReceipt())
@@ -69,15 +87,18 @@
                                                 data-created="{{ $createdAt }}"
                                                 data-approved="{{ $approvedFull }}"
                                                 data-proposed="{{ $proposed }}"
+                                                data-due="{{ $due }}"
+                                                data-period="{{ \App\Models\CashAdvanceSettlement::EVIDENCE_PERIOD[$c->advancePurpose()] }}"
+                                                data-amount="{{ $amount }}"
                                                 onclick="openUploadModal(this)">
                                             <span class="material-symbols-outlined text-[15px]">upload_file</span>
                                             Upload Receipt
                                         </button>
+                                        @if ($due !== null)
+                                            <span class="text-[10px] font-semibold text-secondary whitespace-nowrap">Due by {{ $due }}</span>
+                                        @endif
                                         @if ($statusRaw === 'INCOMPLETE')
                                             <span class="text-[10px] font-extrabold text-red-700 bg-red-50 border border-red-200 px-2 py-0.5 rounded-full">Incomplete (Flagged)</span>
-                                        @endif
-                                        @if ($statusRaw !== 'INCOMPLETE' && (int) $c->escalation_level > 0)
-                                            <span class="text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Warning {{ $c->escalation_level }}/3</span>
                                         @endif
                                     </div>
                                 @elseif ($c->isAwaitingProposedDate())
@@ -92,6 +113,7 @@
                                             <span class="material-symbols-outlined text-[13px]">lock_clock</span>
                                             Upload Receipt ({{ $proposed }})
                                         </button>
+                                        <span class="text-[10px] font-semibold text-secondary">{{ $awaitingTransfer ? 'Waiting for Finance to transfer' : 'Receipt due by '.$due }}</span>
                                     </div>
                                 @elseif ($statusRaw === 'INCOMPLETE')
                                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-red-50 text-red-700 border-red-200">
@@ -103,6 +125,13 @@
                                         <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
                                         Expired
                                     </span>
+                                @elseif ($c->isBalanceOwed())
+                                    {{-- New (28 Dec 2026): less was used than given; settled from the next claims or by a repayment --}}
+                                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-amber-50 text-amber-800 border-amber-200"
+                                          title="Deducted from your next approved claims, or return it to Finance">
+                                        <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                                        Balance to Return
+                                    </span>
                                 @elseif ($statusRaw === 'AWAITING_PAYOUT')
                                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200">
                                         <span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
@@ -113,6 +142,9 @@
                                         <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                         {{ $statusRaw === 'COMPLETED' ? 'Paid / Completed' : 'Approved' }}
                                     </span>
+                                    @if ($awaitingTransfer)
+                                        <span class="block mt-1 text-[10px] font-semibold text-secondary">Waiting for Finance to transfer</span>
+                                    @endif
                                 @elseif ($statusRaw === 'BLOCKED')
                                     {{-- New (22 Dec 2026): Finance blocked the payment; the remark says why --}}
                                     <div class="inline-flex flex-col items-center gap-1 max-w-[220px]">
@@ -167,6 +199,11 @@
                                                     data-proposed="{{ $proposed }}"
                                                     data-approved-at="{{ $approvedShort }}"
                                                     data-escalation="{{ (int) $c->escalation_level }}"
+                                                    data-purpose-label="{{ $c->isAdvance() && $c->advance !== null ? $c->advancePurposeLabel() : '' }}"
+                                                    data-due="{{ $due }}"
+                                                    data-actual-amount="{{ $difference !== null ? $money($c->advance->actual_amount) : '' }}"
+                                                    data-awaiting-transfer="{{ $awaitingTransfer ? '1' : '0' }}"
+                                                    data-advance-receipt="{{ $advanceReceipt }}"
                                                     data-tolls="{{ $tollsJson }}"
                                                     onclick="openClaimDetailsModal(this)">
                                                 <svg class="w-4 h-4 text-gray-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -189,6 +226,7 @@
                                                 data-tolls="{{ $tollsJson }}"
                                                 data-distance-amount="{{ $distanceAmount }}"
                                                 data-has-receipt="{{ $c->hasReceipt() ? '1' : '0' }}"
+                                                data-purpose="{{ $c->isAdvance() ? $c->advancePurpose() : '' }}"
                                                 onclick="openEditClaimModal(this)">
                                             <svg class="w-4 h-4 text-amber-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
@@ -196,7 +234,7 @@
                                             Edit
                                         </button>
                                         @elseif ($receiptActive)
-                                        <a href="{{ $payoutReceipt }}" target="_blank" rel="noopener"
+                                        <a href="{{ $slip }}" target="_blank" rel="noopener"
                                            class="px-3 py-1 rounded-md text-sm font-medium text-emerald-700 bg-white border border-emerald-200 hover:bg-emerald-50 flex items-center gap-1.5 transition-colors no-underline">
                                             <svg class="w-4 h-4 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>

@@ -15,6 +15,7 @@ class ApprovalNotifier
         private EmailService $email,
         private RecipientResolver $recipients,
         private NotificationService $notifications,
+        private ClaimNotifier $claims,
     ) {}
 
     public function leave(int $userId, string $type, ?string $start, ?string $end, bool $approved, ?string $note = null): void
@@ -40,9 +41,13 @@ class ApprovalNotifier
         });
     }
 
-    public function claim(int $userId, ?string $type, ?string $amount, bool $approved, bool $stageOne): void
+    /**
+     * The in-app notice is Java's. The e-mail is ClaimNotifier::decided (reworded on request, 23 Dec 2026), and a claim
+     * approved for payout also goes to Finance (ClaimNotifier::awaitingPayout, new).
+     */
+    public function claim(int $userId, ?string $type, ?string $amount, bool $approved, bool $stageOne, int $claimId = 0): void
     {
-        $this->run($userId, function () use ($userId, $type, $amount, $approved, $stageOne) {
+        $this->run($userId, function () use ($userId, $type, $amount, $approved, $stageOne, $claimId) {
             $amount = $amount ?? '0.00';
             $this->notifications->create(
                 $userId,
@@ -52,18 +57,22 @@ class ApprovalNotifier
                     ? ($stageOne ? 'approved (Stage 1 - upload receipt after Proposed Use Date)' : 'approved and is awaiting payout')
                     : 'rejected').'.'
             );
-            $label = $approved ? 'Approved' : 'Rejected';
-            $this->mail(
-                $userId,
-                'EXPENSE CLAIMS',
-                "Claim Request $label",
-                'Your expense reimbursement claim has been '.strtolower($label).' by your supervisor.',
-                'Decision Summary:',
-                "<strong>Status:</strong> $label<br><strong>Claim Type:</strong> ".e((string) $type)."<br><strong>Amount:</strong> RM $amount",
-                '/claims.jsp',
-                'Approved claims will be processed according to company finance guidelines.'
-            );
+            $this->claims->decided($userId, $claimId, $type, $amount, $approved, $stageOne);
         });
+
+        // An approved cash advance goes to Finance too since 28 Dec 2026: it is transferred before it is used.
+        if ($approved && $claimId > 0) {
+            $this->claims->awaitingPayout($claimId); // never throws: a failure is reported
+        }
+    }
+
+    /** New (28 Dec 2026): the evidence of a cash advance was decided (ApprovalService::decideEvidence). */
+    public function advanceEvidence(int $claimId, string $outcome): void
+    {
+        $this->claims->evidenceDecided($claimId, $outcome);
+        if (in_array($outcome, ['COMPANY_OWES', 'STAFF_OWES'], true)) {
+            $this->claims->awaitingPayout($claimId);
+        }
     }
 
     public function activity(int $userId, ?string $category, ?string $name, ?string $date, bool $approved): void

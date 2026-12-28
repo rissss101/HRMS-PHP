@@ -115,4 +115,21 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Test Inbox (development only)
+    |--------------------------------------------------------------------------
+    |
+    | With MAIL_TO_ADDRESS set, every e-mail goes to that one inbox instead of
+    | its real recipients (cc and bcc are dropped), so testing against a copy
+    | of the live data with real SMTP never mails the staff in that copy.
+    | Used only when APP_ENV=local, so it never diverts live mail or tests.
+    |
+    */
+
+    'to' => env('MAIL_TO_ADDRESS') && env('APP_ENV') === 'local' ? [
+        'address' => env('MAIL_TO_ADDRESS'),
+        'name' => env('MAIL_TO_NAME', 'HRMS Test Inbox'),
+    ] : null,
+
 ];

@@ -33,8 +33,16 @@ Route::controller(AuthController::class)->group(function () {
     Route::get('/auth', 'show')->name('login');
     Route::post('/auth/login', 'login')->name('auth.login');
     Route::post('/auth/register', 'register')->name('auth.register');
-    Route::post('/auth/activate', 'activate')->name('auth.activate');
+    // Changed on request (2026-12-26): the page behind the e-mailed activation link (UserRegistrationService::userFromLink)
+    // shows the QR code for an authenticator app. New: the code of that app as the second step of every sign-in.
+    Route::get('/auth/activate/{user}', 'showActivate')->whereNumber('user')->name('auth.activate');
+    Route::post('/auth/activate/{user}', 'activate')->whereNumber('user')->name('auth.activate.confirm');
+    Route::get('/auth/authenticator', 'showAuthenticator')->name('auth.authenticator');
+    Route::post('/auth/authenticator', 'confirmAuthenticator')->name('auth.authenticator.confirm');
     Route::post('/auth/forgot', 'forgot')->name('auth.forgot');
+    // New: the page behind the e-mailed reset link (a signed URL, checked in PasswordResetService::userFromLink).
+    Route::get('/auth/reset-password/{user}', 'showReset')->whereNumber('user')->name('auth.reset');
+    Route::post('/auth/reset-password/{user}', 'reset')->whereNumber('user')->name('auth.reset.update');
     Route::post('/logout', 'logout')->name('logout');
 });
 
@@ -49,6 +57,8 @@ Route::controller(AdminAuthController::class)->prefix('admin')->name('admin.')->
     Route::get('/auth', 'show');
     Route::get('/login.jsp', 'show');
     Route::post('/login', 'login')->name('login.submit');
+    Route::get('/authenticator', 'showAuthenticator')->name('authenticator'); // new (2026-12-26): the code after the password
+    Route::post('/authenticator', 'confirmAuthenticator')->name('authenticator.confirm');
     Route::post('/logout', 'logout')->name('logout');
 });
 
@@ -93,6 +103,7 @@ Route::middleware('auth:web,admin')->controller(AttendanceController::class)->gr
 // Module 11: team overview (Java: TeamController). The admin portal may open it too, as in Java.
 Route::middleware('auth:web,admin')->controller(\App\Http\Controllers\TeamController::class)->group(function () {
     Route::get('/team', 'index')->name('team.index');
+    Route::get('/team/ranking', 'ranking')->name('team.ranking'); // chart data, new on request (2026-12-28)
 });
 
 // Module 12: user management page (admin portal only, checked inside: P5) and the status toggle (Superadmin only, checked inside).
@@ -111,6 +122,8 @@ foreach (['/ToggleUserStatusServlet', '/admin/toggle-user-status', '/admin/toggl
 }
 // Module 12: approval of new registrations (new on request, 2026-12-21; Superadmin only, checked inside).
 Route::middleware('auth:web,admin')->post('/admin/registrations/approve', [\App\Http\Controllers\Admin\UserController::class, 'approve'])->name('admin.users.approve');
+// Module 12: a new authenticator app for a lost phone (new on request, 2026-12-26; Superadmin only, checked inside).
+Route::middleware('auth:web,admin')->post('/admin/users/authenticator/reset', [\App\Http\Controllers\Admin\UserController::class, 'resetAuthenticator'])->name('admin.users.authenticator.reset');
 // Module 12: staff by department list for the performance page (same access as that page, checked inside: P10).
 Route::middleware('auth:web,admin')->get('/api/staffByDept', [\App\Http\Controllers\Api\StaffByDeptController::class, 'index'])->name('api.staffByDept');
 Route::middleware('auth:web,admin')->get('/api/admin/staffByDept', [\App\Http\Controllers\Api\StaffByDeptController::class, 'index']);
@@ -256,6 +269,17 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::middleware('admin')->group(function () {
+    // Module 12: My Profile of the signed-in admin: notification e-mail, password, authenticator app (new on request, 2026-12-28).
+    Route::controller(\App\Http\Controllers\Admin\ProfileController::class)->prefix('admin/profile')->group(function () {
+        Route::get('/', 'show')->name('admin.profile');
+        Route::get('/{section}', 'show')->whereIn('section', array_keys(\App\Http\Controllers\Admin\ProfileController::SECTIONS))->name('admin.profile.section');
+        Route::post('/email', 'email')->name('admin.profile.email');
+        Route::post('/password', 'password')->name('admin.profile.password');
+        Route::post('/authenticator', 'moveAuthenticator')->name('admin.profile.authenticator');
+        Route::post('/authenticator/confirm', 'confirmAuthenticator')->name('admin.profile.authenticator.confirm');
+        Route::post('/authenticator/cancel', 'cancelAuthenticator')->name('admin.profile.authenticator.cancel');
+    });
+
     // Module 12: admin console (Java: AdminDashboardController, /admin/dashboard).
     Route::controller(\App\Http\Controllers\Admin\DashboardController::class)->prefix('admin')->group(function () {
         Route::get('/dashboard', 'index')->name('admin.dashboard');

@@ -6,6 +6,7 @@ use App\Exceptions\LeaveRuleException;
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Controller;
 use App\Models\SuperAdmin;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\Balance;
 use App\Services\HolidayManagementService;
@@ -28,6 +29,7 @@ class ManageLeaveController extends Controller
         private HolidayManagementService $service,
         private LeaveBalanceService $balances,
         private AdminContext $admins,
+        private AdminActionNotifier $log,
     ) {}
 
     public function index(Request $request, HolidayService $holidays)
@@ -83,22 +85,27 @@ class ManageLeaveController extends Controller
         }
 
         $review = [];
+        // For the admins' security log (new, 28 Dec 2026): the holiday as it was before the change.
+        $holiday = in_array($action, ['edit', 'delete'], true) ? DB::table('public_holidays')->where('id', $this->id($text('id')))->first() : null;
         try {
             switch ($action) {
                 case 'add':
                     $date = $this->service->add($text('date'), $text('name'), $text('note'), $who);
                     $review = [$date];
                     $this->flash('success', "Holiday added on $date.");
+                    $this->logHoliday('Added', ['Holiday' => $text('name'), 'Date' => $date, 'Note' => $text('note')]);
                     break;
                 case 'edit':
                     [$old, $new] = $this->service->edit($this->id($text('id')), $text('date'), $text('name'), $text('note'), $who);
                     $review = $old !== $new ? [$old, $new] : [];
                     $this->flash('success', 'Holiday updated.');
+                    $this->logHoliday('Changed', ['Holiday' => [$holiday?->description, $text('name')], 'Date' => [$old, $new], 'Note' => [$holiday?->note, $text('note')]]);
                     break;
                 case 'delete':
                     $date = $this->service->delete($this->id($text('id')), $who);
                     $review = [$date];
                     $this->flash('success', "Holiday on $date deleted.");
+                    $this->logHoliday('Deleted', ['Holiday' => $holiday?->description, 'Date' => $date]);
                     break;
                 case 'removeGoogle':
                     if ($text('confirm') !== 'yes') {
@@ -108,11 +115,13 @@ class ManageLeaveController extends Controller
                     $date = $this->service->removeGoogle($text('date'), $who);
                     $review = [$date];
                     $this->flash('success', "Google holiday on $date removed. It stays removed after the next sync.");
+                    $this->logHoliday('Removed', ['Holiday' => $this->holidayName($date), 'Date' => $date]);
                     break;
                 case 'restore':
                     $date = $this->service->restore($text('date'), $who);
                     $review = [$date];
                     $this->flash('success', "Holiday on $date restored.");
+                    $this->logHoliday('Restored', ['Holiday' => $this->holidayName($date), 'Date' => $date]);
                     break;
                 case 'recalculate':
                     $confirmed = [];
@@ -204,9 +213,12 @@ class ManageLeaveController extends Controller
                 app(NotificationService::class)->create($userId, 'LEAVE_QUOTA_ADJUSTED', 'Leave quota updated',
                     "Your {$balance->type} allocation for $year is now $allocated day(s).");
                 $this->flash('success', "{$balance->type} $year allocation is now $allocated day(s).");
+                $this->logBalance('Leave Balance Changed', $userId, ['Leave Type' => LeaveBalanceService::LABELS[$balance->type], 'Year' => (string) $year,
+                    'Allocation' => [Balance::days((float) $expected).' day(s)', $allocated.' day(s)'], 'Reason' => (string) $this->param($request, 'reason')]);
             } elseif ($action === 'recalcStaff' && $userId > 0) {
                 $this->balances->forUser($userId, $year);
                 $this->flash('success', 'Used days recalculated from leave records.');
+                $this->logBalance('Used Leave Days Recalculated', $userId, ['Year' => (string) $year]);
             } else {
                 $this->flash('error', 'Unknown action.');
             }
@@ -216,6 +228,25 @@ class ManageLeaveController extends Controller
             report($e);
             $this->flash('error', self::FAILED);
         }
+    }
+
+    // ── Security log for the admins (new on request, 28 Dec 2026) ───────────────
+
+    private function logHoliday(string $what, array $details): void
+    {
+        $this->log->done("Public Holiday $what", is_array($details['Holiday']) ? $details['Holiday'][1] : (string) $details['Holiday'],
+            'The public holidays were changed in Manage Leave. Existing leave only changes when it is recalculated, which is reported separately.', $details, 'leave');
+    }
+
+    private function holidayName(string $date): ?string
+    {
+        return DB::table('public_holidays')->where('holiday_date', $date)->value('description');
+    }
+
+    private function logBalance(string $title, int $userId, array $details): void
+    {
+        $name = AdminActionNotifier::name($this->log->account($userId));
+        $this->log->done($title, $name, 'The leave balance of a staff member was changed in Manage Leave.', ['Staff' => $name] + $details, 'leave');
     }
 
     private function superadmin(): SuperAdmin|RedirectResponse

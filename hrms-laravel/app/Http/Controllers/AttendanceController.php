@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Concerns\RedirectsInternally;
 use App\Models\AttendanceLog;
 use App\Models\User;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\AttendanceService;
 use App\Services\HolidayService;
@@ -19,7 +20,7 @@ class AttendanceController extends Controller
 {
     use ReadsParameters, RedirectsInternally;
 
-    public function __construct(private AttendanceService $attendance) {}
+    public function __construct(private AttendanceService $attendance, private AdminActionNotifier $log) {}
 
     public function index(Request $request, HolidayService $holidays, AdminContext $admins): View
     {
@@ -85,13 +86,7 @@ class AttendanceController extends Controller
         }
         $location = AttendanceLog::sanitizeLocation($location);
 
-        $coordinate = function (string $name) use ($request): ?string {
-            $value = trim((string) $this->param($request, $name));
-
-            return is_numeric($value) ? $value : null;
-        };
-        $lat = $coordinate('lat');
-        $lng = $coordinate('lng');
+        [$lat, $lng] = $this->coordinates($request);
 
         // S20: a blank or lower-case mode is stored as OFFICE, so it is checked like OFFICE.
         $office = strtoupper($this->attendance->workMode($workMode)) === 'OFFICE';
@@ -104,12 +99,8 @@ class AttendanceController extends Controller
         }
 
         // WFH and Outstation skip the distance check.
-        if ($office) {
-            $distance = $this->attendance->distanceFromOffice((float) $lat, (float) $lng);
-
-            if ($distance > AttendanceService::MAX_OFFICE_DISTANCE_METERS) {
-                return $this->error(sprintf('Out of Office Range: You are %.1fm away from Glosev Office (allowed radius: 50.0m).', $distance));
-            }
+        if ($office && ($outOfRange = $this->attendance->outOfOfficeRange((float) $lat, (float) $lng)) !== null) {
+            return $this->error($outOfRange);
         }
 
         $user = $this->staff();
@@ -123,6 +114,19 @@ class AttendanceController extends Controller
     public function clockOut(Request $request): RedirectResponse
     {
         $user = $this->staff();
+
+        // New on request (2026-12-28), Java has no such check: who clocked in as Office also clocks out inside an office area.
+        if ($user && $this->attendance->clockOutNeedsOffice($user->id)) {
+            [$lat, $lng] = $this->coordinates($request);
+            $refused = $lat === null || $lng === null
+                ? 'Location not detected: allow location access and try again to clock out.'
+                : $this->attendance->outOfOfficeRange((float) $lat, (float) $lng);
+
+            if ($refused !== null) {
+                return $this->error($refused)->withInput($request->only('remarks'));
+            }
+        }
+
         $saved = $user && $this->attendance->clockOut($user->id, $this->param($request, 'remarks'));
 
         return $saved
@@ -178,7 +182,11 @@ class AttendanceController extends Controller
             return $this->error('An error occurred.');
         }
 
+        $before = $this->log->attendance($logId);
         $ok = $this->attendance->approveCorrection($logId);
+        if ($ok) {
+            $this->log->attendanceChanged('Attendance Correction Approved', $before);
+        }
 
         return $this->redirectBackTo($request, $this->param($request, 'redirectUrl'), url('/team?tab=attendance'),
             $ok ? 'success' : 'error',
@@ -207,6 +215,7 @@ class AttendanceController extends Controller
             return $this->redirectBackTo($request, null, $approvals, 'error', 'Reason for amendment is strictly mandatory.');
         }
 
+        $before = $this->log->attendance($logId);
         $ok = $this->attendance->amend(
             $logId,
             $this->attendance->parseDateTime($this->param($request, 'clockInTime')),
@@ -216,6 +225,9 @@ class AttendanceController extends Controller
             $reason,
             $user?->id, // S6: null for the admin portal, never an admin id
         );
+        if ($ok) {
+            $this->log->attendanceChanged('Attendance Record Amended', $before, $reason);
+        }
 
         return $this->redirectBackTo($request, $this->param($request, 'redirectUrl'), $approvals,
             $ok ? 'success' : 'error',
@@ -226,6 +238,16 @@ class AttendanceController extends Controller
     private function staff(): ?User
     {
         return auth('web')->user();
+    }
+
+    /** @return array{?string, ?string} latitude and longitude as sent by the page, null when not a number */
+    private function coordinates(Request $request): array
+    {
+        return array_map(function (string $name) use ($request): ?string {
+            $value = trim((string) $this->param($request, $name));
+
+            return is_numeric($value) ? $value : null;
+        }, ['lat', 'lng']);
     }
 
     /** Integer.parseInt: null when the value is not a whole number. */

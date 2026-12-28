@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\ActivityReport;
+use App\Models\CashAdvanceSettlement;
 use App\Models\Claim;
 use App\Models\LeaveRequest;
 use Illuminate\Database\Eloquent\Builder;
@@ -111,13 +112,13 @@ class ApprovalService
             ->leftJoin('departments as d', 'u.department_id', '=', 'd.id')
             ->whereIn('c.status', ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'])
             ->selectRaw('c.id, u.full_name AS employee_name, d.name AS department_name, c.claim_type, c.amount, c.remarks, c.status,
-                c.receipt_url, c.purchase_date, c.proposed_date, c.origin, c.destination, c.location, c.total_distance');
+                c.receipt_url, c.purchase_date, c.proposed_date, c.origin, c.destination, c.location, c.total_distance, c.trip_type, c.trip_breakdown');
     }
 
     /** Tolls for every claim, line items for purchase claims (as the Java DAO loads them). */
     private function withDetails(Collection $claims): Collection
     {
-        $claims->load('tolls');
+        $claims->load(['tolls', 'advance']);
         $claims->filter(fn (Claim $claim) => strcasecmp((string) $claim->claim_type, 'PURCHASE') === 0)->load('items');
 
         return $claims;
@@ -151,14 +152,19 @@ class ApprovalService
                 ar.start_time, ar.end_time, ar.location, ar.client_name, ar.activity_details, ar.document_url, ar.status');
     }
 
-    /** Approved or incomplete cash advances whose use date is two days from today (ClaimDAO.getPendingTransferAdvances). */
+    /**
+     * Approved cash advances that Finance has not transferred yet and that are to be used within two days (replaces
+     * ClaimDAO.getPendingTransferAdvances). Changed 28 Dec 2026: Java listed them only when the date was exactly two days
+     * away, and could not tell whether the money had been transferred.
+     */
     public function pendingTransfers(): Collection
     {
         return collect(DB::select(
             "SELECT c.*, u.full_name AS employee_name, d.name AS department_name
-             FROM claims c JOIN users u ON c.user_id = u.id LEFT JOIN departments d ON u.department_id = d.id
-             WHERE c.claim_type IN ('ADVANCE', 'CASH_ADV') AND c.status IN ('APPROVED', 'INCOMPLETE')
-               AND COALESCE(c.proposed_date, c.purchase_date) = DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY)
+             FROM claims c JOIN cash_advance_settlements s ON s.claim_id = c.id
+             JOIN users u ON c.user_id = u.id LEFT JOIN departments d ON u.department_id = d.id
+             WHERE c.claim_type IN ('ADVANCE', 'CASH_ADV') AND c.status = 'APPROVED' AND s.paid_at IS NULL
+               AND COALESCE(c.proposed_date, c.purchase_date) <= DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY)
              ORDER BY COALESCE(c.proposed_date, c.purchase_date) ASC, c.id ASC"
         ));
     }
@@ -261,6 +267,38 @@ class ApprovalService
 
     // ── Claim ──────────────────────────────────────────────────────────────────
 
+    /**
+     * New (28 Dec 2026): the approver decides the evidence of a cash advance. The money was already transferred, so only
+     * the difference with the amount really spent goes to Finance; without one the advance is complete. Evidence that is
+     * not accepted goes back to the staff member, who has to hand it in again: the money is still with them.
+     *
+     * @return string|null SETTLED, COMPANY_OWES, STAFF_OWES or RETURNED; null for evidence from before the actual amount was asked for
+     */
+    private function decideEvidence(int $claimId, bool $approve): ?string
+    {
+        $claim = Claim::with('advance')->findOrFail($claimId);
+        $difference = $claim->advanceDifference();
+        if ($difference === null) {
+            return null;
+        }
+
+        if (! $approve) {
+            DB::table('audit_logs')->insert([
+                'entity_type' => 'CLAIM', 'entity_id' => $claimId, 'action' => 'CASH_ADV_EVIDENCE_RETURNED', 'user_id' => $claim->user_id,
+                'performed_by' => 'APPROVER', 'details' => "Evidence of Cash Advance #$claimId returned (actual amount RM {$claim->advance->actual_amount}, file {$claim->receipt_url}).",
+            ]);
+            $claim->update(['status' => 'APPROVED', 'receipt_url' => null]);
+            $claim->advance->update(['actual_amount' => null, 'evidence_from' => today()]);
+
+            return 'RETURNED';
+        }
+
+        $sign = bccomp($difference, '0', 2);
+        $claim->update(['status' => $sign === 0 ? 'COMPLETED' : 'AWAITING_PAYOUT']);
+
+        return $sign === 0 ? 'SETTLED' : ($sign > 0 ? 'COMPANY_OWES' : 'STAFF_OWES');
+    }
+
     /** B43: the row is locked while it is decided, and only a claim that is waiting for a decision can be decided. */
     public function updateClaim(int $claimId, bool $approve): bool
     {
@@ -270,9 +308,10 @@ class ApprovalService
 
         $row = null;
         $stageOne = false;
+        $evidence = null;
 
         try {
-            $done = DB::transaction(function () use ($claimId, $approve, &$row, &$stageOne) {
+            $done = DB::transaction(function () use ($claimId, $approve, &$row, &$stageOne, &$evidence) {
                 $row = DB::selectOne('SELECT user_id, claim_type, amount, status FROM claims WHERE id = ? FOR UPDATE', [$claimId]);
                 $status = strtoupper((string) $row?->status);
                 if (! in_array($status, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'], true)) {
@@ -282,8 +321,18 @@ class ApprovalService
                 $advance = in_array(strtoupper((string) $row->claim_type), ['ADVANCE', 'CASH_ADV'], true);
                 $stageOne = $approve && $advance && $status !== 'PENDING_VERIFICATION';
 
+                if ($advance && $status === 'PENDING_VERIFICATION' && ($evidence = $this->decideEvidence($claimId, $approve)) !== null) {
+                    return true;
+                }
+
+                if ($stageOne) { // without this row the advance would not reach the payout list
+                    CashAdvanceSettlement::firstOrCreate(['claim_id' => $claimId], ['purpose' => CashAdvanceSettlement::PURCHASE]);
+                }
+
+                // Finance is e-mailed at once (28 Dec 2026), so an advance needed within two days gets no second reminder.
                 return ($stageOne
-                    ? DB::update("UPDATE claims SET status = 'APPROVED', stage1_approved_at = CURRENT_TIMESTAMP WHERE id = ?", [$claimId])
+                    ? DB::update("UPDATE claims SET status = 'APPROVED', stage1_approved_at = CURRENT_TIMESTAMP,
+                        transfer_notified = IF(COALESCE(proposed_date, purchase_date) <= DATE_ADD(CURRENT_DATE, INTERVAL 2 DAY), 1, transfer_notified) WHERE id = ?", [$claimId])
                     : DB::update('UPDATE claims SET status = ? WHERE id = ?', [$approve ? 'AWAITING_PAYOUT' : 'REJECTED', $claimId])) > 0;
             });
         } catch (Throwable $e) {
@@ -292,8 +341,10 @@ class ApprovalService
             return false;
         }
 
-        if ($done && (int) $row->user_id > 0) {
-            $this->notifier->claim((int) $row->user_id, $row->claim_type, $row->amount, $approve, $stageOne);
+        if ($done && $evidence !== null) {
+            $this->notifier->advanceEvidence($claimId, $evidence);
+        } elseif ($done && (int) $row->user_id > 0) {
+            $this->notifier->claim((int) $row->user_id, $row->claim_type, $row->amount, $approve, $stageOne, $claimId);
         }
 
         return $done;

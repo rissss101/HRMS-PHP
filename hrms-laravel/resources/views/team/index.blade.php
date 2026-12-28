@@ -373,6 +373,8 @@
         </section>
         @endif
 
+        @include('team._ranking')
+
         <!-- Category navigation bar & report controls toolbar -->
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-4 mb-md flex flex-col gap-4">
             <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3.5">
@@ -941,6 +943,7 @@
 @push('scripts')
     <script src="{{ asset('assets/js/ai-review.js') }}"></script>
     <script src="{{ asset('assets/js/details-modal.js') }}"></script>
+    <script src="{{ asset('assets/js/team-ranking.js') }}"></script>
 
 <script>
     // ── Tab switching & Multi-Criteria Filtering ───────────────────────────────

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Concerns\ReadsParameters;
 use App\Http\Controllers\Controller;
+use App\Services\AdminActionNotifier;
 use App\Services\AdminContext;
 use App\Services\LeaveBalanceService;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ class LeaveBalanceController extends Controller
 {
     use ReadsParameters;
 
-    public function __construct(private LeaveBalanceService $balances, private AdminContext $admins) {}
+    public function __construct(private LeaveBalanceService $balances, private AdminContext $admins, private AdminActionNotifier $log) {}
 
     public function index()
     {
@@ -40,8 +41,13 @@ class LeaveBalanceController extends Controller
             if ($action === 'carryForward') {
                 $r = $this->balances->carryForward($year);
                 $message = implode("\n", ["Carry-forward $year: {$r['created']} created, {$r['updated']} updated, {$r['unchanged']} unchanged", ...$r['lines']]);
+                $this->log->done('Annual Leave Carried Forward', (string) $year, 'The annual leave carry-forward was run for all staff.',
+                    ['Year' => (string) $year, 'Result' => "{$r['created']} created, {$r['updated']} updated, {$r['unchanged']} unchanged"], 'leave');
             } elseif ($action === 'reconcile') {
-                $message = "Reconciled $year: total_used corrected on ".$this->balances->reconcileYear($year).' row(s).';
+                $changed = $this->balances->reconcileYear($year);
+                $message = "Reconciled $year: total_used corrected on $changed row(s).";
+                $this->log->done('Leave Balances Reconciled', (string) $year, 'The used leave days of all staff were recalculated from the leave records.',
+                    ['Year' => (string) $year, 'Balances Corrected' => (string) $changed], 'leave');
             } else {
                 $message = 'Unknown action.';
             }

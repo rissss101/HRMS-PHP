@@ -101,11 +101,11 @@ As of 16 December 2026. Based on the source code; the Java system was not run.
 | `CashAdvanceScheduler` | `CashAdvanceService` and command |
 | `PasswordUtil` | `PasswordService` |
 | `AppConfig`, `DBConnection`, `SimpleJson` | built into Laravel |
-| (none) | new: `LoginThrottle`, `FileVault` (encryption), `AdminContext`, `PdfExport` |
+| (none) | new: `TeamRankingService`, `LoginThrottle`, `FileVault` (encryption), `AdminContext`, `PdfExport` |
 
 ### Models
 
-The 16 Java models map to models of the same name in `app/Models/`, except `CalendarEntry` and `CachedAIInsight`, which are plain data inside their services. Laravel adds `Department`, `Role`, `LeaveBalance` and `UserDocument`.
+The 16 Java models map to models of the same name in `app/Models/`, except `CalendarEntry` and `CachedAIInsight`, which are plain data inside their services. Laravel adds `Department`, `Role`, `LeaveBalance`, `UserDocument`, `Authenticator` and `CashAdvanceSettlement`.
 
 ### Pages
 
@@ -120,11 +120,11 @@ The 16 Java models map to models of the same name in `app/Models/`, except `Cale
 | `attendance/attendance.jsp` | `attendance/index` |
 | `leave/leave.jsp` | `leave/index` |
 | `activity/activity.jsp` | `activity/index` |
-| `claim/claims.jsp` | `claim/index`, `claim/_row` |
+| `claim/claims.jsp` | `claim/index`, `claim/_row`, `claim/_legs`, `claim/_advance` |
 | `supervisor_approvals.jsp` | `approvals/index` |
 | `admin/approvals.jsp` | `admin/approvals/index` |
 | `finance/payouts.jsp` | `finance/payouts` |
-| `team.jsp` | `team/index` |
+| `team.jsp` | `team/index`, `team/_ranking` (new) |
 | `admin/dashboard.jsp`, `admin/user-management.jsp` | `admin/dashboard`, `admin/user-management` |
 | `payroll.jsp`, `admin/upload_payslips.jsp` | `payroll/index`, `admin/upload-payslips` |
 | `hr_directory.jsp` | `hr/directory`, `hr/profile-pdf`, `hr/document-missing` |
@@ -138,7 +138,7 @@ The 16 Java models map to models of the same name in `app/Models/`, except `Cale
 
 ### CSS and JavaScript
 
-All four stylesheets and the scripts are copied unchanged, except `auth.js` (allowed e-mail domains come from settings) and `onboarding.js` (account number rule).
+All four stylesheets and the scripts are copied unchanged, except `auth.js` (allowed e-mail domains come from settings), `onboarding.js` (account number rule), and `claim.js` and `details-modal.js` (mileage stops, cash advance settlement). New: `team-ranking.js`.
 
 ## 4. Functionality
 
@@ -146,27 +146,31 @@ All four stylesheets and the scripts are copied unchanged, except `auth.js` (all
 
 | Feature | Java | Laravel | Verdict |
 | --- | --- | --- | --- |
-| Staff and admin login | Unsalted SHA-256, no limit | bcrypt on next login; 5 wrong tries block 1 minute | Changed |
-| Registration | Rejects every e-mail address (bug) | Accepts configured domains | Fixed |
+| Staff and admin login | Unsalted SHA-256, no limit | bcrypt on next login; 5 wrong tries block 1 minute; then a code from an authenticator app (staff accounts from before 26 December 2026: password only) | Changed |
+| Registration | Rejects every e-mail address (bug); activation code by e-mail | Accepts configured domains; passwords of 14 characters or more; Superadmin approves; activation by scanning a QR code | Changed |
+| Forgot password | Panel without a server side | E-mailed link, 60 minutes, works once | New |
 | Notifications, e-mail | Acknowledge works signed out | Needs login | Changed |
 | Profile, onboarding | Account number rules differ; numbers in plain text | 10–16 digits; encrypted; one pending request, cancellable | Changed |
-| Attendance | Office fallback when location fails; anyone can approve a correction | No clock-in without location; 50 m for Office; corrections approved by Superadmin only | Changed |
+| Attendance | Office fallback when location fails; anyone can approve a correction | No clock-in without location; Office inside one of three areas (Glosev Office and PDN 50 m, Polisas 500 m), also at clock-out; corrections approved by Superadmin only | Changed |
 | Leave types, notice, Hajj, unpaid limit | As coded | Same, and edits are re-checked | Changed |
 | Leave balances | AL 14 or 18; no check | AL 18 + up to 3 carried; AL/MC refused over balance; EL over balance becomes Unpaid | Same as leave branch |
 | Manage Leave (holidays, quotas) | Leave branch only | Included | Same as leave branch |
 | Staff activity | Attachments open without login | Login needed, encrypted | Changed |
-| Claims, cash advance | Total trusted from browser | New totals recalculated on server | Changed |
+| Claims | Total trusted from browser; mileage has two points | New totals recalculated on server; one-way mileage up to 10 points | Changed |
+| Cash advance | Paid after the receipt, always the full amount; three weekly warnings, then flagged | Purpose Purchase (48 hours) or Outstation (2 weeks); Finance pays it first; settled on the actual amount used; flagged once, right after the deadline | Changed |
 | Staff approvals | No ownership check; self-approval possible; CEO queue empty | Only the applicant's own supervisor; no self-approval; CEO-level applications to HR; CEO sees direct reports | Changed |
 | Admin approvals | Attendance approve/reject fails in the database; HR Admin can decide any id as "CEO" | Works, Superadmin only; CEO decisions for CEO-level applicants only | Changed |
-| Finance payouts | Open to ordinary staff and every admin | Finance department only (no admin login) | Changed |
-| Dashboard | — | Same layout; decimals on balances | Same |
-| Team | — | Same | Same |
-| Admin console | Activate/deactivate fails in the database | Works | Fixed |
+| Finance payouts | Open to ordinary staff and every admin | Finance department only (no admin login); payment can be blocked; unused advance money is deducted from later claims or recorded as repaid | Changed |
+| Dashboard | — | Same layout; decimals on balances; new box "Late Attendance" with this year's total | Changed |
+| Team | — | Same, plus the chart "Team Ranking" (claims, leave by type, lateness) with the details of one person | Changed |
+| Admin console | Activate/deactivate fails in the database | Works; every action is e-mailed to the admins, leave and claim amendments also to the HOD and the staff member | Changed |
+| Admin account | No page; e-mail address fixed in the code | My Profile: notification e-mail, password, authenticator app | New |
 | Payroll | — | Same rules; CSRF protection | Same |
 | HR directory, IC/CV | Any staff can read everyone | HR and Superadmin only | Changed |
 | Public calendar | No login | Same, script injection closed | Same |
 | Scheduled jobs | Run while Tomcat runs | Cron | Same rules |
 | History reports | — | Same | Same |
+| Performance Summary | HR department, roles 3 and 4, admins | HR Admin and Superadmin only | Changed |
 | AI insights | Any manager, any employee; invented scores on error | Supervisors: direct reports; error message on failure | Changed |
 
 ## 5. Limitations
@@ -174,7 +178,6 @@ All four stylesheets and the scripts are copied unchanged, except `auth.js` (all
 ### In both systems
 
 - Permission gaps in files, payslip upload and the public calendar. (Payout and approval gaps were closed in Laravel on 16 December 2026.)
-- No "forgot password".
 - No screen to process leave cancellation requests.
 - Pending leave does not reserve balance.
 - Some lists are not paged and will slow down as data grows.
@@ -207,7 +210,8 @@ See `OPEN_BUGS_AND_FIX_PLAN.md`.
 
 1. Complete the browser checklist.
 2. Decide the Wave 1 items in the bug plan.
-3. Set up HTTPS, cron, mail, upload limits, `curl.cainfo`, `APP_URL`, `APP_DEBUG=false`.
-4. Run the two leave database scripts on production, then `hrms:encrypt-financial-data` and `hrms:encrypt-files`.
-5. Back up `APP_KEY`; rotate the real keys.
-6. Copy a fresh Java database and `Upload/` folder into Laravel; do not run both systems' reminders on the same people.
+3. Set up HTTPS, cron, mail, upload limits, `curl.cainfo`, `APP_URL`, `APP_ENV=production`, `APP_DEBUG=false`. Leave `MAIL_TO_ADDRESS` out: with `APP_ENV=local` it sends every e-mail to one test inbox. Set `APP_TIMEZONE=Asia/Kuala_Lumpur`, and run `SELECT NOW()` in phpMyAdmin: it must show Malaysian time, because clock-in times come from the database clock.
+4. Run the two leave database scripts on production, then `hrms:add-payment-block`, `hrms:add-authenticator-table` (without this table nobody can sign in), `hrms:add-cash-advance-table` (without it the Claims, Approvals and Finance Payouts pages fail), `hrms:encrypt-financial-data` and `hrms:encrypt-files`.
+5. Remove or disable the test accounts: staff accounts from before 26 December 2026 sign in without an authenticator code. Each admin signs in once and saves their e-mail on My Profile; until then they get no security e-mails.
+6. Back up `APP_KEY`; rotate the real keys.
+7. Copy a fresh Java database and `Upload/` folder into Laravel; do not run both systems' reminders on the same people.

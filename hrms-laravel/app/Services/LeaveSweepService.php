@@ -8,12 +8,17 @@ use Throwable;
 /*
  * Replaces: hrms-java/.../dao/ApprovalDAO.expireOverduePendingRequests() and the medical leave
  * checks of hrms-java/.../util/ReminderScheduler.java. Java runs these when the leave page loads
- * (and hourly in the background: hrms:medical-leave-checks).
+ * (and hourly in the background: hrms:medical-leave-checks). run() ends with the cash advance checks
+ * (step 5, CashAdvanceScheduler.runDailyCashAdvanceChecksStatic()), as Java does on every sweep.
  * Safe to run twice.
  */
 class LeaveSweepService
 {
-    public function __construct(private LeaveNotifier $notifier, private HolidayService $holidays) {}
+    public function __construct(
+        private LeaveNotifier $notifier,
+        private HolidayService $holidays,
+        private CashAdvanceService $advances,
+    ) {}
 
     /** Steps 1-3 of ApprovalDAO.expireOverduePendingRequests(): expire overdue pending leave and activity reports, complete past leave. */
     public function expireOverdue(): void
@@ -27,10 +32,13 @@ class LeaveSweepService
         });
     }
 
+    /** The whole of ApprovalDAO.expireOverduePendingRequests(): steps 1-3, the medical leave checks (4), the cash advance checks (5). */
     public function run(): void
     {
         $this->expireOverdue();
         $this->medicalLeaveChecks();
+        // Step 5. Java catches and logs a failure here, so it never stops the page that triggered the sweep.
+        $this->safely(fn () => $this->advances->run());
     }
 
     /** The hourly check of ReminderScheduler.checkMedicalLeaveSla(): 24 h reminder, 48 h conversion, complete past leave. */

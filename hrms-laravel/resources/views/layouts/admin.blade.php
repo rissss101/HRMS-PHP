@@ -76,6 +76,7 @@
     @include('partials.admin.sidebar')
     <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
         @include('partials.admin.navbar')
+        @include('partials.admin.email-reminder')
         <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
             @yield('content')
         </main>
