@@ -124,7 +124,7 @@ class DashboardTest extends LocalDatabaseTestCase
     public function test_unread_notifications_are_listed(): void
     {
         $u = $this->staff();
-        DB::table('notifications')->insert(['user_id' => $u->id, 'type' => 'T', 'title' => 'Update bank', 'message' => 'Please update', 'is_read' => 0]);
+        DB::table('notifications')->insert(['user_id' => $u->id, 'type' => 'STATUTORY_REMINDER', 'title' => 'Update bank', 'message' => 'Please update', 'is_read' => 0]);
 
         $html = $this->actingAs($u, 'web')->get(route('dashboard'))->getContent();
 

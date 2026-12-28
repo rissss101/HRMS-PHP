@@ -48,25 +48,7 @@
 @endif
 
 
-        <!-- Active In-App Notification Banners -->
-        @if ($unreadNotifs->isNotEmpty())
-        <div class="flex flex-col gap-2 mb-6">
-            @foreach ($unreadNotifs as $n)
-            <div id="notif-{{ $n->id }}" data-id="{{ $n->id }}" class="relative bg-amber-50 border-l-4 border-amber-500 p-4 rounded-r-xl shadow-sm flex items-start justify-between gap-3 transition-opacity duration-300">
-                <div class="flex items-start gap-2.5 pr-8">
-                    <span class="material-symbols-outlined text-amber-600 text-[22px] shrink-0 mt-0.5">notification_important</span>
-                    <div>
-                        <h4 class="text-xs font-bold text-amber-900 uppercase tracking-wider">{{ $n->title }}</h4>
-                        <p class="text-sm text-amber-800 mt-0.5">{{ $n->message }}</p>
-                    </div>
-                </div>
-                <button type="button" onclick="dismissNotification({{ $n->id }})" class="absolute top-3 right-3 text-gray-400 hover:text-gray-600 transition-colors" title="Dismiss notification">
-                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                </button>
-            </div>
-            @endforeach
-        </div>
-        @endif
+        @include('partials.notification-cards')
 
         <!-- Page Header -->
         <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-md mb-xl">
@@ -981,22 +963,6 @@ function validateBankSubmit(event) {
         return false;
     }
     return true;
-}
-
-function dismissNotification(id) {
-    // 1. Instantly hide the UI element for a snappy user experience
-    const notifBox = document.getElementById('notif-' + id);
-    if (notifBox) {
-        notifBox.style.opacity = '0';
-        setTimeout(() => notifBox.remove(), 300); // Fade out then remove
-    }
-
-    // 2. Silently update the backend so it doesn't return on the next reload
-    fetch('{{ route('notifications.acknowledge') }}', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
-        body: 'id=' + id
-    }).catch(err => console.error("Failed to acknowledge notification", err));
 }
 
 ['updateBankForm', 'statutoryChangeForm', 'statutoryForm', 'editContactForm'].forEach(function(formId) {

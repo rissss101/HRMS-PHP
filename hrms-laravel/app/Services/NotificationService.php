@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Notification;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 // Replaces: hrms-java/.../dao/NotificationDAO.java
@@ -33,7 +34,46 @@ class NotificationService
         }
     }
 
-    /** Neither read nor dismissed, newest first (dashboard and profile banners). */
+    /**
+     * For the bell, which is on every staff page: the number of unread messages. Remembers the newest one, so that the next
+     * sign-in clears it. The mark is kept in the cache: the table has no column for it, and it must outlive the session.
+     */
+    public function countShown(int $userId): int
+    {
+        $unread = $this->unread($userId);
+        $newest = (int) $unread->max('id');
+
+        if ($newest > (int) Cache::get($this->shownKey($userId))) {
+            Cache::forever($this->shownKey($userId), $newest);
+        }
+
+        return $unread->count();
+    }
+
+    /**
+     * New on request (28 Dec 2026), called at sign-in: messages of an earlier session are gone from the dashboard and
+     * My Profile, as if they were closed. At sign-in and not at sign-out, because many sessions end without "Log Out".
+     * A message that came while the person was away was never shown, so it stays. The bell list keeps them all.
+     */
+    public function clearShown(int $userId): void
+    {
+        try {
+            $shown = (int) Cache::get($this->shownKey($userId));
+
+            if ($shown > 0) {
+                $this->unreadQuery($userId)->where('id', '<=', $shown)->update(['is_acknowledged' => 1, 'is_read' => 1]);
+            }
+        } catch (\Throwable $e) {
+            report($e); // never stops the sign-in
+        }
+    }
+
+    private function shownKey(int $userId): string
+    {
+        return 'notifications-shown.'.$userId;
+    }
+
+    /** Neither read nor dismissed, newest first (cards on the dashboard and My Profile). */
     public function unread(int $userId): Collection
     {
         return $this->unreadQuery($userId)->orderByDesc('id')->get();

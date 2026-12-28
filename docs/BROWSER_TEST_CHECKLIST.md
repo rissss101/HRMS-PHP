@@ -49,6 +49,7 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 2.2 | SV | Open the bell, then reload | The count drops to 0 and stays there | Pass. Opening the bell already marks everything as read; there is no "mark one" button |
 | 2.3 | ST | Check the mail log after 2.1 | E-mails to the applicant and the approver, with links starting with your `APP_URL` | Pass |
 | 2.4 | ST | Dismiss a notification banner on the dashboard, reload | It does not return | Pass |
+| 2.5 | ST | Submit a claim, open the dashboard, log out, sign in again | A white card "Claim Application Submitted" with "View Claims"; after signing in again it is gone, and the bell still lists it | Not yet checked by you |
 
 ## Module 3: Profile and onboarding
 
@@ -135,6 +136,7 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 8.9 | SA | Approve and reject attendance amendments | Listed under Approved / Rejected. A missed clock-out with a clock-in after 09:15 becomes `LATE`, not `PRESENT` (since 26 Dec) | Pass; the `LATE` part not yet checked by you |
 | 8.12 | SA, AH | Open Audit & Amendments (SA) or Executive Approvals (AH); approve or amend something; pick a tab, then a status | The address stays `/admin/audit-amendments` (SA) or `/admin/approvals` (AH), never with `?category=`, `?status=` or a message; the message still shows; the tab is kept | Pass on 22 Dec (preview copy) |
 | 8.13 | CEO, AH | A staff member with no supervisor applies for leave; open /approvals as the CEO, then Executive Approvals as the HR Admin | The CEO sees it and can decide it; the HR Admin does not see it (only the CEO's own requests) | Not yet checked by you (checked on a preview copy) |
+| 8.15 | AH, SA | Open Executive Approvals: Claims, Leaves, Outstation; press View Details on each; approve one and reject one. Then Audit & Amendments as SA | Short lists without details columns; SA sees departments, not "Chief Executive Officer"; for a mileage claim the window shows route, distance, tolls, remarks and receipt; both decisions work | Not yet checked by you |
 | 8.10 | SV, CEO | SV applies for leave and tries to approve it; then the CEO approves it (SV reports to the CEO) | "You cannot approve or reject your own application."; the CEO's approval works | Pass |
 | 8.11 | CEO | Open `/approvals` | Direct reports' requests are listed and can be decided | Pass |
 | 8.14 | AH or SA | Amend an approved leave, then an approved claim, of ST | SV and ST each get an e-mail with the old and new values and the reason; SA and AH get their security log | Not yet checked by you |

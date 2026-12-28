@@ -19,7 +19,7 @@
     $navNotifications = collect();
     if ($navUser) {
         $navNotificationService = app(\App\Services\NotificationService::class);
-        $navUnreadCount = $navNotificationService->unreadCount($navUser->id);
+        $navUnreadCount = $navNotificationService->countShown($navUser->id);
         $navNotifications = $navNotificationService->recent($navUser->id, 15);
     }
 @endphp
@@ -69,14 +69,7 @@
                     @forelse ($navNotifications as $notif)
                     @php
                         $isUnread = ! $notif->is_read;
-                        $nType = (string) $notif->type;
-                        [$iconName, $iconColor] = match (true) {
-                            str_contains($nType, 'APPROVED') => ['check_circle', 'text-emerald-600 bg-emerald-50'],
-                            str_contains($nType, 'REJECTED') => ['cancel', 'text-red-600 bg-red-50'],
-                            str_contains($nType, 'REMINDER') => ['warning', 'text-amber-600 bg-amber-50'],
-                            str_contains($nType, 'SUBMITTED') => ['send', 'text-blue-600 bg-blue-50'],
-                            default => ['info', 'text-indigo-600 bg-indigo-50'],
-                        };
+                        [$iconName, $iconColor] = $notif->look();
                     @endphp
                     <div class="px-4 py-3 hover:bg-slate-50 transition-colors flex items-start gap-3 {{ $isUnread ? 'bg-indigo-50/40' : '' }}"
                          data-notif-id="{{ $notif->id }}">

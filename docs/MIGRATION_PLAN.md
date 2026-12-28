@@ -1919,6 +1919,35 @@ Files: `AdminActionNotifier`, `AmendmentNotifier`, `AdminProfileService`, `Admin
 
 Tests: `AdminNotificationsTest` (10) and `AdminProfileTest` (8) are new. 343 tests pass. In a browser (Edge, separate database, made-up people): the reminder, the page, a wrong code, saving the address, the password, the new phone, signing in with both, phone width, one address on two accounts, and the 16 e-mails of these steps with a leave and a claim amendment. **Not checked:** real e-mail delivery.
 
+## Notification cards on the dashboard and My Profile (28 December 2026)
+
+**Changed on request; Java differs.** Java showed every unread message in a yellow box with a warning sign and "Update Profile", and it stayed until the X was pressed.
+
+| Subject | Now |
+| --- | --- |
+| Look | A white card with title, message and time. Icon and colour follow the message type (`Notification::look()`): sent, approved or paid, rejected or blocked, reminder or warning, other. The bell list uses the same ones |
+| Button | Opens the page the message is about (`Notification::link()`): View Claims, View Leave, View Activities, View Approvals, View Profile, Update Profile. None when you are already on that page |
+| How long it stays | Until the X is pressed, the bell is opened (it marks everything read, as before; the card is gone at the next page load), or **the person signs in again** |
+| Session ended without "Log Out" | The same: the clean-up runs at sign-in (`NotificationService::clearShown`), not at sign-out |
+| Message that came while the person was signed out | Shows after the next sign-in, and is gone at the one after |
+| Reminders (asset handover, statutory details) | Follow the same rule; they come back every 7 and 30 days while the details are missing, as before |
+
+"Earlier session" means: the message existed when a staff page with the bell was last loaded (`countShown`). The newest such id is kept per person in the cache, so there is **no database change**. Clearing the cache (`optimize:clear`) at most shows a card for one more session. The bell list keeps every message.
+
+Files: `partials/notification-cards` (new); `NotificationService`, `Notification`, `AuthController` (`signIn`), `partials/navbar`, `dashboard/index`, `profile/index`. Tests: 3 new in `NotificationModuleTest`; 346 tests pass. In a browser (Edge, separate database, made-up people): one and several cards, the button, the X, log out and in, a message that came meanwhile, My Profile, phone width.
+
+## Executive Approvals: claims, leaves and outstation lists (28 December 2026)
+
+**Layout changed on request; Java differs.** The claims table (HR Admin: Executive Approvals; Superadmin: Audit & Amendments, same page) has the columns Applicant, Claim Type with the claim number, Claim Date, Amount (RM), Status and Actions. The "Route / Details" column is gone: route, distance, tolls, remarks and the receipt are in the View Details window, which already showed all of them. Amounts are right-aligned, View Details starts at the same place in every row, and Approve / Reject or Amend follow it. A cash advance without a claim date shows its date of use. Rules, forms and messages are unchanged.
+
+**Leaves and Outstation got the same layout the same day.** Leaves: Applicant, Leave Type, Dates, Days, Status, Actions (remarks and MC slip in View Details). Outstation: Applicant, Category, Date, Location, Status, Actions (client, time and details in View Details).
+
+**Fixed on request:** B106, the Superadmin sees the department under each name and no "CEO" in the titles; the HR Admin page still says CEO. B107, an advance with an overdue receipt shows "Incomplete" in orange; it is still listed and counted under Pending.
+
+File: `admin/approvals/index`. Tests: 5 new in `AdminApprovalsTest`; 351 tests pass. In a browser (Edge, separate database, made-up people), as HR Admin and Superadmin: the three lists, View Details, Approve, Reject, Amend, a long name at 1366 pixels, phone width.
+
+**Also fixed on request:** B108, only a rejected request shows "Rejected". A leave that is taken shows "Completed", others "Cancellation Requested", "Auto Converted" or "Incomplete", the words of the staff leave history.
+
 ## Open questions
 
 | # | Question | Suggested answer |

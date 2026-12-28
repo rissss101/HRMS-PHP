@@ -82,6 +82,91 @@ class NotificationModuleTest extends LocalDatabaseTestCase
         $this->postJson('/api/notifications/acknowledge', ['id' => 'abc'])->assertStatus(400)->assertJsonPath('error', 'Invalid ID format');
     }
 
+    private function signIn(\App\Models\User $user): void
+    {
+        $this->flushSession();
+        \Illuminate\Support\Facades\Auth::forgetGuards();
+        $this->post('/auth/login', ['email' => $user->email, 'password' => self::PASSWORD])->assertRedirect(route('dashboard'));
+    }
+
+    public function test_cards_stay_until_the_next_sign_in(): void
+    {
+        $user = $this->staff();
+        $this->signIn($user);
+        $seen = $this->note($user->id);
+
+        foreach (['/dashboard', '/profile', '/dashboard'] as $page) {
+            $this->get($page)->assertOk()->assertSee('id="notif-'.$seen.'"', false);
+        }
+
+        $this->post(route('logout'));
+        $while_away = $this->note($user->id, ['title' => 'Came overnight']);
+        $foreign = $this->note($this->staff()->id);
+        $this->signIn($user);
+
+        $this->get('/dashboard')->assertOk()->assertDontSee('id="notif-'.$seen.'"', false)
+            ->assertSee('id="notif-'.$while_away.'"', false)
+            ->assertSee('data-notif-id="'.$seen.'"', false); // still in the bell list
+        $this->assertSame([1, 1], [$this->row($seen)->is_read, $this->row($seen)->is_acknowledged]);
+        $this->assertSame(0, $this->row($foreign)->is_read);
+
+        $this->signIn($user); // the session ended without "Log Out"
+        $this->get('/dashboard')->assertOk()->assertDontSee('id="notif-', false);
+    }
+
+    public function test_a_card_does_not_wait_for_the_next_sign_in_when_only_another_page_was_opened(): void
+    {
+        $user = $this->staff();
+        $this->signIn($user);
+        $id = $this->note($user->id, ['type' => 'CLAIM_SUBMITTED']);
+        $this->get('/claims')->assertOk();
+        $this->post(route('logout'));
+
+        $this->signIn($user);
+        $this->get('/dashboard')->assertOk()->assertDontSee('id="notif-'.$id.'"', false);
+    }
+
+    public function test_card_shows_the_page_and_look_of_its_type(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user, 'web');
+        $expected = [
+            'CLAIM_SUBMITTED' => ['send', 'claim.index', 'View Claims'],
+            'CASH_ADV_INCOMPLETE_PENALTY' => ['warning', 'claim.index', 'View Claims'],
+            'PAYOUT_PROCESSED' => ['check_circle', 'claim.index', 'View Claims'],
+            'PAYOUT_BLOCKED' => ['cancel', 'claim.index', 'View Claims'],
+            'LEAVE_APPROVED' => ['check_circle', 'leave.index', 'View Leave'],
+            'MC_24H_REMINDER' => ['warning', 'leave.index', 'View Leave'],
+            'MC_SLIP_UPLOADED' => ['info', 'approvals.index', 'View Approvals'],
+            'ACTIVITY_REJECTED' => ['cancel', 'activity.index', 'View Activities'],
+            'ASSET_REMINDER' => ['warning', 'profile.show', 'Update Profile'],
+            'BANK_DETAILS_REJECTED' => ['cancel', 'profile.show', 'View Profile'],
+            'GENERAL' => ['info', null, null],
+        ];
+
+        foreach ($expected as $type => [$icon, $route, $text]) {
+            DB::table('notifications')->where('user_id', $user->id)->delete();
+            $id = $this->note($user->id, ['type' => $type, 'title' => '<b>Title</b>']);
+            $card = function (string $page) use ($id) {
+                $html = $this->get($page)->assertOk()->getContent();
+                $this->assertSame(1, preg_match('~id="notif-'.$id.'".*?</section>~s', $html, $m));
+
+                return $m[0];
+            };
+
+            $html = $card('/dashboard');
+            $this->assertStringContainsString('aria-hidden="true">'.$icon.'</span>', $html, $type);
+            $this->assertStringContainsString('&lt;b&gt;Title&lt;/b&gt;', $html);
+            $route
+                ? $this->assertMatchesRegularExpression('~<a href="'.preg_quote(route($route), '~').'"[^>]*>'.$text.'</a>~', $html, $type)
+                : $this->assertStringNotContainsString('<a ', $html, $type);
+
+            if ($route === 'profile.show') {
+                $this->assertStringNotContainsString('<a ', $card('/profile'), "$type links to the page it is on");
+            }
+        }
+    }
+
     public function test_other_peoples_request_flags_are_left_alone(): void
     {
         $request = DB::table('bank_change_requests')->first();

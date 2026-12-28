@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\AdminContext;
 use App\Services\AuthenticatorService;
 use App\Services\LoginThrottle;
+use App\Services\NotificationService;
 use App\Services\PasswordResetService;
 use App\Services\PasswordService;
 use App\Services\UserRegistrationService;
@@ -114,6 +115,7 @@ class AuthController extends Controller
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
         $request->session()->forget(AdminContext::VIA_STAFF);
+        app(NotificationService::class)->clearShown($user->id);
 
         if ($user->needs_password_reset) {
             return redirect('reset-password.jsp'); // the page does not exist in Java either (B3)

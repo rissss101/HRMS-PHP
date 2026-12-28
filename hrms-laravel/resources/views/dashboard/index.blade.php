@@ -3,10 +3,6 @@
 
 @section('mainId', 'dashMain')
 
-@push('head')
-    <meta name="notification-ack-url" content="{{ route('notifications.acknowledge') }}" />
-@endpush
-
 @section('content')
     @if ($toast !== null)
     <div id="dashToast" role="alert" aria-live="assertive"
@@ -41,29 +37,7 @@
         </p>
     </div>
 
-    @if ($unreadNotifs->isNotEmpty())
-    <div class="mb-lg space-y-2">
-        @foreach ($unreadNotifs as $n)
-        <div id="notif-{{ $n->id }}" data-id="{{ $n->id }}" class="relative flex items-center justify-between p-4 bg-amber-50 border border-amber-200 rounded-xl shadow-xs transition-opacity duration-300">
-            <div class="flex items-center gap-3 pr-8">
-                <span class="material-symbols-outlined text-amber-600">warning</span>
-                <div>
-                    <p class="text-xs font-bold text-amber-900">{{ $n->title }}</p>
-                    <p class="text-xs text-amber-700 mt-0.5">{{ $n->message }}</p>
-                </div>
-            </div>
-            <div class="flex items-center gap-3 shrink-0">
-                <a href="{{ url('/profile') }}" class="text-xs font-bold text-amber-800 underline hover:text-amber-900 shrink-0">
-                    Update Profile &rarr;
-                </a>
-                <button type="button" onclick="dismissNotification({{ $n->id }})" class="text-gray-400 hover:text-gray-600 transition-colors p-1" title="Dismiss notification">
-                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
-                </button>
-            </div>
-        </div>
-        @endforeach
-    </div>
-    @endif
+    @include('partials.notification-cards')
 
     <!-- Leave Balances -->
     @php
@@ -692,20 +666,6 @@
                     if (refreshIcon) refreshIcon.classList.remove('animate-spin');
                     if (btnText) btnText.textContent = 'Generate My Performance Review';
                 });
-        }
-
-        function dismissNotification(id) {
-            const notifBox = document.getElementById('notif-' + id);
-            if (notifBox) {
-                notifBox.style.opacity = '0';
-                setTimeout(() => notifBox.remove(), 300);
-            }
-
-            fetch(document.querySelector('meta[name="notification-ack-url"]').content, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-CSRF-TOKEN': csrfToken },
-                body: 'id=' + id
-            }).catch(err => console.error("Failed to acknowledge notification", err));
         }
     </script>
 @endpush

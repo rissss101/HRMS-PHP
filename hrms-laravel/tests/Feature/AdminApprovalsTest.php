@@ -327,6 +327,136 @@ class AdminApprovalsTest extends LocalDatabaseTestCase
         $this->assertStringContainsString('&lt;b&gt;bad&lt;/b&gt;', $html);
     }
 
+    public function test_claim_list_keeps_route_remarks_and_receipt_in_the_details_window(): void
+    {
+        $ceo = $this->staff(['role_id' => 6, 'full_name' => 'Chief Test']);
+        $facts = ['claim_type' => 'MILEAGE', 'origin' => 'Origin Town', 'destination' => 'Far Town', 'total_distance' => 251.23,
+            'remarks' => 'Remark of the trip', 'receipt_url' => 'Claim/slip.pdf', 'amount' => 1163.31, 'purchase_date' => '2026-12-22'];
+        $pending = $this->claim($ceo->id, ['status' => 'PENDING'] + $facts);
+        $approved = $this->claim($ceo->id, ['status' => 'APPROVED'] + $facts);
+
+        $this->app['auth']->forgetGuards();
+        $html = $this->actingAs($this->admin('HR Admin'), 'admin')->followingRedirects()
+            ->get('/admin/approvals?category=claims&status=ALL')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('~id="section-claims".*?</table>~s', $html, $section));
+        $this->assertStringNotContainsString('Route / Details', $section[0]);
+
+        foreach ([$pending, $approved] as $id) {
+            $this->assertSame(1, preg_match('~<tr(?:(?!<tr).)*openModal\(\''.$id.'\'\).*?</tr>~s', $section[0], $row));
+            foreach (['Chief Test', 'Mileage Claim', '#'.$id, '2026-12-22', '1163.31'] as $text) {
+                $this->assertStringContainsString($text, $row[0]);
+            }
+            $visible = strip_tags($row[0]); // the Amend button carries the remarks for its form
+            foreach (['Origin Town', 'Far Town', '251.23', 'Remark of the trip', 'View Receipt'] as $text) {
+                $this->assertStringNotContainsString($text, $visible);
+            }
+            $this->assertSame($id === $pending, str_contains($row[0], 'value="approveCeoRequest"') && str_contains($row[0], 'value="rejectCeoRequest"'));
+            $this->assertSame($id === $approved, str_contains($row[0], 'openAmendClaimModal('));
+
+            $this->assertSame(1, preg_match('~id="claim-body-'.$id.'".*?View Document~s', $html, $details));
+            foreach (['Origin Town', 'Far Town', '251.23', 'Remark of the trip', 'Claim/slip.pdf'] as $text) {
+                $this->assertStringContainsString($text, $details[0]);
+            }
+        }
+    }
+
+    /** The visible text of one table row, and the whole row with its attributes. */
+    private function listRow(string $html, string $section, int $id): array
+    {
+        $this->assertSame(1, preg_match('~id="section-'.$section.'".*?</table>~s', $html, $table), "$section has no table");
+        $this->assertSame(1, preg_match('~<tr class(?:(?!<tr ).)*?>#'.$id.'</p>.*?</tr>~s', $table[0], $row), "$section #$id");
+
+        return [preg_replace('/\s+/', ' ', strip_tags($row[0])), $row[0]];
+    }
+
+    public function test_leave_and_trip_lists_keep_remarks_and_client_in_the_details_window(): void
+    {
+        $ceo = $this->staff(['role_id' => 6, 'full_name' => 'Chief Test']);
+        $leave = $this->leave($ceo->id, ['remarks' => 'Private reason', 'mc_slip_url' => 'Leave/slip.pdf']);
+        $trip = DB::table('activity_reports')->insertGetId(['user_id' => $ceo->id, 'category' => 'OUTSTATION', 'activity_name' => 'Site audit',
+            'activity_date' => today()->addDay()->format('Y-m-d'), 'location' => 'Johor Bahru', 'client_name' => 'ACME Client', 'activity_details' => 'Audit notes', 'status' => 'PENDING']);
+        $this->app['auth']->forgetGuards();
+        $html = $this->actingAs($this->admin('HR Admin'), 'admin')->followingRedirects()
+            ->get('/admin/approvals?category=leaves&status=PENDING')->assertOk()->getContent();
+
+        [$text, $row] = $this->listRow($html, 'leaves', $leave);
+        foreach (['Chief Test', 'Chief Executive Officer', 'Annual Leave (AL)', today()->addDay()->format('Y-m-d'), 'Pending', 'Approve', 'Reject'] as $shown) {
+            $this->assertStringContainsString($shown, $text);
+        }
+        $this->assertStringNotContainsString('Private reason', $text);
+        $this->assertStringContainsString('data-remarks="Private reason"', $row);
+        $this->assertStringContainsString('data-file="Leave/slip.pdf"', $row);
+
+        [$text, $row] = $this->listRow($html, 'outstation', $trip);
+        foreach (['Chief Test', 'Outstation', 'Johor Bahru', 'Pending', 'Approve', 'Reject'] as $shown) {
+            $this->assertStringContainsString($shown, $text);
+        }
+        foreach (['ACME Client', 'Audit notes', 'Site audit'] as $hidden) {
+            $this->assertStringNotContainsString($hidden, $text);
+            $this->assertStringContainsString($hidden, $row);
+        }
+    }
+
+    public function test_superadmin_sees_the_department_and_not_the_ceo_title(): void
+    {
+        $user = $this->staff(['full_name' => 'Plain Staff', 'department_id' => 4]);
+        $department = DB::table('departments')->where('id', 4)->value('name');
+        $ids = ['claims' => $this->claim($user->id), 'leaves' => $this->leave($user->id),
+            'outstation' => DB::table('activity_reports')->insertGetId(['user_id' => $user->id, 'category' => 'MEETING', 'activity_name' => 'Talk',
+                'activity_date' => today()->addDay()->format('Y-m-d'), 'status' => 'PENDING'])];
+        $this->app['auth']->forgetGuards();
+        $html = $this->actingAs($this->admin('Superadmin'), 'admin')->followingRedirects()
+            ->get('/admin/audit-amendments?category=claims&status=ALL')->assertOk()->getContent();
+
+        foreach ($ids as $section => $id) {
+            $this->assertStringContainsString("Plain Staff $department", $this->listRow($html, $section, $id)[0]);
+        }
+        $this->assertStringNotContainsString('Chief Executive Officer', $html);
+        $this->assertDoesNotMatchRegularExpression('~CEO (Expense|Leave|Outstation|Activity)~', $html);
+    }
+
+    public function test_an_advance_with_an_overdue_receipt_shows_incomplete(): void
+    {
+        $ceo = $this->staff(['role_id' => 6]);
+        $id = $this->claim($ceo->id, ['claim_type' => 'ADVANCE', 'status' => 'INCOMPLETE']);
+        $this->app['auth']->forgetGuards();
+        $html = $this->actingAs($this->admin('HR Admin'), 'admin')->followingRedirects()
+            ->get('/admin/approvals?category=claims&status=PENDING')->assertOk()->getContent(); // still listed under Pending
+
+        [$text] = $this->listRow($html, 'claims', $id);
+        $this->assertStringContainsString('Incomplete', $text);
+        $this->assertStringNotContainsString('Pending', $text);
+        $this->assertStringNotContainsString('Approve', $text);
+    }
+
+    public function test_only_a_rejected_request_shows_rejected(): void
+    {
+        $user = $this->staff();
+        $expected = [
+            'leaves' => ['PENDING' => 'Pending', 'PENDING_VERIFICATION' => 'Pending', 'APPROVED' => 'Approved', 'REJECTED' => 'Rejected', 'EXPIRED' => 'Expired',
+                'COMPLETED' => 'Completed', 'INCOMPLETE' => 'Incomplete', 'PENDING_CANCELLATION' => 'Cancellation Requested', 'AUTO_CONVERTED' => 'Auto Converted'],
+            'claims' => ['PENDING_SV' => 'Pending', 'APPROVED' => 'Approved', 'AWAITING_PAYOUT' => 'Approved', 'COMPLETED' => 'Approved', 'REJECTED' => 'Rejected',
+                'INCOMPLETE' => 'Incomplete', 'BLOCKED' => 'Payment Blocked', 'EXPIRED' => 'Expired', 'PENDING_CANCELLATION' => 'Cancellation Requested', 'DRAFT' => 'Draft'],
+        ];
+        $ids = [];
+        foreach ($expected as $section => $statuses) {
+            foreach (array_keys($statuses) as $status) {
+                $ids[$section][$status] = $section === 'leaves' ? $this->leave($user->id, ['status' => $status]) : $this->claim($user->id, ['status' => $status]);
+            }
+        }
+        $this->app['auth']->forgetGuards();
+        $html = $this->actingAs($this->admin('Superadmin'), 'admin')->followingRedirects()
+            ->get('/admin/audit-amendments?category=leaves&status=ALL')->assertOk()->getContent();
+
+        foreach ($expected as $section => $statuses) {
+            foreach ($statuses as $status => $label) {
+                $row = $this->listRow($html, $section, $ids[$section][$status])[1];
+                $this->assertSame(1, preg_match('~rounded-full text-xs font-bold [^>]*>\s*<span[^>]*>[^<]*</span>\s*([^<]+?)\s*</span>~', $row, $badge));
+                $this->assertSame($label, $badge[1], "$section $status");
+            }
+        }
+    }
+
     public function test_the_address_shows_only_the_page_name(): void
     {
         $this->app['auth']->forgetGuards();

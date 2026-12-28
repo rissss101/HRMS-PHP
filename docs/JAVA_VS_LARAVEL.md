@@ -150,6 +150,7 @@ All four stylesheets and the scripts are copied unchanged, except `auth.js` (all
 | Registration | Rejects every e-mail address (bug); activation code by e-mail | Accepts configured domains; passwords of 14 characters or more; Superadmin approves; activation by scanning a QR code | Changed |
 | Forgot password | Panel without a server side | E-mailed link, 60 minutes, works once | New |
 | Notifications, e-mail | Acknowledge works signed out | Needs login | Changed |
+| Dashboard messages | Yellow box, "Update Profile" on all, stays until closed | Card by message type with a matching button; gone at the next sign-in | Changed |
 | Profile, onboarding | Account number rules differ; numbers in plain text | 10–16 digits; encrypted; one pending request, cancellable | Changed |
 | Attendance | Office fallback when location fails; anyone can approve a correction | No clock-in without location; Office inside one of three areas (Glosev Office and PDN 50 m, Polisas 500 m), also at clock-out; corrections approved by Superadmin only | Changed |
 | Leave types, notice, Hajj, unpaid limit | As coded | Same, and edits are re-checked | Changed |

@@ -54,6 +54,9 @@ Details: `BROWSER_TEST_CHECKLIST.md`. *Origin*: **Conversion** = our Laravel ver
 | B103 | Low | **Fixed 28 Dec.** On the admin Approvals page a claim waiting for payout had the badge "Rejected" | Java | Shows "Approved" | No | S |
 | B105 | Low | On a phone the employee list of the AI panel on the Team page is wider than the screen when a name is long | Java | Limit the list to the width of the screen | No | S |
 | B104 | Low | On Finance Payouts the dark background behind a pop-up leaves a strip of 24 pixels free at the top | Java | Take the pop-ups out of the page's line spacing | No | S |
+| B106 | Low | **Fixed 28 Dec.** On Audit & Amendments the Superadmin sees the claims, leaves and trips of all staff, but the page calls them "CEO ..." and shows "Chief Executive Officer" under every name | Java | Show the department under the name and leave "CEO" out of the titles for the Superadmin | No | S |
+| B107 | Low | **Fixed 28 Dec.** On the approvals page an `INCOMPLETE` cash advance (receipt overdue) shows as "Pending" and has no Approve or Reject button, so it looks as if a button is missing | Java | Show "Incomplete" in its own colour | No | S |
+| B108 | Medium | **Fixed 28 Dec.** On the approvals page a leave that is `COMPLETED` (approved and taken) has the badge "Rejected"; so do `PENDING_CANCELLATION` and other statuses the badge does not know. It shows under All Records, so mostly for the Superadmin (135 of 158 leaves in `hrms_db_laravel`) | Java | Show the real status | No | S |
 
 ## Wave 1: access and permission risks (done)
 

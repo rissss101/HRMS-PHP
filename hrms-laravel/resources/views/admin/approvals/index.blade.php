@@ -18,11 +18,14 @@
         $s = strtoupper((string) ($raw ?? 'PENDING'));
         $pending = match ($kind) {
             'leave' => in_array($s, ['PENDING', 'PENDING_VERIFICATION'], true),
-            'claim' => in_array($s, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION', 'INCOMPLETE'], true),
+            'claim' => in_array($s, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'], true),
             default => $s === 'PENDING',
         };
         // AWAITING_PAYOUT is an approved claim: it was shown as "Rejected" here (B103, fixed 28 Dec 2026)
         $approved = $kind === 'claim' ? in_array($s, ['APPROVED', 'AWAITING_PAYOUT', 'COMPLETED'], true) : $s === 'APPROVED';
+        if ($s === 'INCOMPLETE') { // receipt or MC slip is overdue; a claim was shown as "Pending" (B107, fixed 28 Dec 2026)
+            return ['<span class="material-symbols-outlined text-[13px]">warning</span>', 'Incomplete', 'bg-orange-50 text-orange-700 border border-orange-200'];
+        }
         if ($pending) {
             return ['<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>', 'Pending', 'bg-amber-50 text-amber-700 border border-amber-200'];
         }
@@ -35,6 +38,17 @@
         if ($kind === 'claim' && $s === 'BLOCKED') { // new (22 Dec 2026): approved, then Finance blocked the payment
             return ['<span class="material-symbols-outlined text-[13px]">block</span>', 'Payment Blocked', 'bg-red-50 text-primary border border-red-200'];
         }
+        // Every other status was shown as "Rejected" (B108, fixed 28 Dec 2026). Same words as the staff's own leave history.
+        if ($s !== 'REJECTED') {
+            [$icon, $text, $class] = match ($s) {
+                'COMPLETED' => ['task_alt', 'Completed', 'bg-gray-100 text-gray-700 border border-gray-300'],
+                'PENDING_CANCELLATION' => ['undo', 'Cancellation Requested', 'bg-orange-50 text-orange-700 border border-orange-200'],
+                'AUTO_CONVERTED' => ['sync_alt', 'Auto Converted', 'bg-purple-50 text-purple-700 border border-purple-200'],
+                default => ['help', ucwords(strtolower(str_replace('_', ' ', $s))), 'bg-gray-100 text-gray-700 border border-gray-300'],
+            };
+
+            return ['<span class="material-symbols-outlined text-[13px]">'.$icon.'</span>', $text, $class];
+        }
 
         return ['<span class="material-symbols-outlined text-[13px]">cancel</span>', 'Rejected', 'bg-red-50 text-primary border border-red-200'];
     };
@@ -45,6 +59,12 @@
             default => ['bg-amber-100 text-amber-800', 'bg-amber-500', 'Pending'],
         };
     };
+    // The HR Admin sees the CEO's requests, the Superadmin those of all staff (B106, fixed 28 Dec 2026: it said "CEO" for both).
+    $ceo = $isSuperadmin ? '' : 'CEO ';
+    $fallbackName = $isSuperadmin ? 'Employee' : 'CEO';
+    $jobLine = fn ($row) => $isSuperadmin ? ($row->department_name ?? 'General') : 'Chief Executive Officer';
+    $viewClass = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-gray-700 hover:bg-gray-100 border border-gray-300 transition-colors cursor-pointer';
+    $amendClass = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer';
     $tabs = [
         ['attendance', 'ATTENDANCE', $pendingAttendanceCount, 'Pending Requests', 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'],
         ['claims', 'CLAIMS', $pendingClaimsCount, 'Pending Requests', 'M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z'],
@@ -334,96 +354,67 @@
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined icon-filled text-primary text-[20px]">receipt_long</span>
-                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Expense Claims ({{ $ceoClaims->count() }})</h2>
+                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">{{ $ceo }}Expense Claims ({{ $ceoClaims->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoClaims->isEmpty())
-                {!! $emptyCard('red', 'receipt', 'claims found', 'There are no CEO claims matching status') !!}
+                {!! $emptyCard('red', 'receipt', 'claims found', 'There are no '.$ceo.'claims matching status') !!}
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
-                        <thead class="bg-gray-50 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100">
+                    {{-- Changed on request (28 Dec 2026): route, remarks and receipt are only in View Details, one line of facts per column --}}
+                    <table class="w-full text-left whitespace-nowrap">
+                        <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
-                                <th class="px-4 py-3">Applicant</th>
-                                <th class="px-4 py-3">Type</th>
-                                <th class="px-4 py-3">Amount</th>
-                                <th class="px-4 py-3">Route / Details</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right">Actions</th>
+                                <th class="adm-th !pr-3">Applicant</th>
+                                <th class="adm-th !px-3">Claim Type</th>
+                                <th class="adm-th !px-3">Claim Date</th>
+                                <th class="adm-th !px-3 !text-right">Amount (RM)</th>
+                                <th class="adm-th !px-3">Status</th>
+                                <th class="adm-th !pl-3 w-px">Actions</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-100 text-sm">
+                        <tbody class="divide-y divide-gray-100">
                             @foreach ($ceoClaims as $cl)
                             @php
                                 $clStatus = strtoupper($cl->status ?? 'PENDING');
                                 $isPending = in_array($clStatus, ['PENDING', 'PENDING_SV', 'PENDING_VERIFICATION'], true);
                                 [$bIcon, $bText, $bClass] = $badge('claim', $cl->status);
+                                $clDate = $cl->purchase_date ?? $cl->proposed_date; // a cash advance may have a date of use only
                             @endphp
-                            <tr class="hover:bg-slate-50 transition-colors">
-                                <td class="px-4 py-3.5">
-                                    <p class="font-bold text-gray-900 text-xs">{{ $cl->employee_name ?? 'CEO' }}</p>
-                                    <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
+                            <tr class="hover:bg-gray-50 transition-colors">
+                                <td class="pl-5 pr-3 py-3 align-middle whitespace-normal min-w-[10rem]">
+                                    <p class="text-sm font-semibold text-gray-900">{{ $cl->employee_name ?? $fallbackName }}</p>
+                                    <p class="text-xs text-gray-500">{{ $jobLine($cl) }}</p>
                                 </td>
-                                <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $cl->claim_type }}</span>
-                                    @if ($cl->isRoundTrip())
-                                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-50 text-primary border border-red-200 uppercase mt-1 block w-fit">Round Trip</span>
-                                    @endif
-                                    @if ($cl->purchase_date)
-                                        <p class="text-[11px] text-gray-400 mt-1">{{ $day($cl->purchase_date) }}</p>
-                                    @endif
+                                <td class="px-3 py-3 align-middle whitespace-normal min-w-[8rem]">
+                                    <p class="text-sm font-medium text-gray-900">{{ $cl->typeLabel() }}</p>
+                                    <p class="text-xs text-gray-500">#{{ $cl->id }}</p>
                                 </td>
-                                <td class="px-4 py-3.5 font-bold text-gray-900">RM {{ $money($cl->amount) }}</td>
-                                <td class="px-4 py-3.5 text-xs text-gray-600 max-w-sm">
-                                    @if (strcasecmp((string) $cl->claim_type, 'MILEAGE') === 0 && ! empty($cl->origin))
-                                        <div class="flex items-center gap-1 font-semibold text-gray-900 mb-0.5">
-                                            <span class="material-symbols-outlined text-[14px] text-red-600">navigation</span>
-                                            <span>{{ $cl->origin }} {!! $cl->isRoundTrip() ? '&harr;' : '&rarr;' !!} {{ $cl->destination }}</span>
-                                        </div>
-                                        <p class="text-[11px] text-gray-400">
-                                            Distance: <span class="font-bold text-gray-700">{{ $cl->total_distance }} km</span>
-                                            @if ($cl->tolls->isNotEmpty())
-                                                &bull; <span class="text-primary font-semibold">{{ $cl->tolls->count() }} Toll(s) itemized</span>
-                                            @endif
-                                        </p>
-                                    @else
-                                        <p class="truncate text-gray-700">{{ ! empty($cl->remarks) ? $cl->remarks : 'No remarks provided' }}</p>
-                                    @endif
-                                    @if (! empty($cl->receipt_url))
-                                        <div class="mt-1">
-                                            <a href="{{ url('/uploads/'.$cl->receipt_url) }}" target="_blank" class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-bold">
-                                                <span class="material-symbols-outlined text-[13px]">receipt</span> View Receipt
-                                            </a>
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="px-4 py-3.5">
+                                <td class="px-3 py-3 align-middle text-sm text-gray-700">{{ $clDate ? $day($clDate) : '—' }}</td>
+                                <td class="px-3 py-3 align-middle text-sm font-semibold text-gray-900 text-right tabular-nums">{{ $money($cl->amount) }}</td>
+                                <td class="px-3 py-3 align-middle">
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold {{ $bClass }}">{!! $bIcon !!} {{ $bText }}</span>
                                 </td>
-                                <td class="px-4 py-3.5 text-right whitespace-nowrap">
-                                    <div class="act-cell act-cell--tight">
+                                <td class="pl-3 pr-5 py-3 align-middle">
+                                    {{-- Amend and Approve / Reject never apply to the same claim, so they share the place after View Details --}}
+                                    <div class="flex items-center gap-1.5">
                                         <span class="act-slot act-w-view-hr">
                                             <button type="button" onclick="openModal('{{ $cl->id }}')"
-                                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-200 transition-colors cursor-pointer">
+                                                class="{{ $viewClass }}">
                                                 <span class="material-symbols-outlined text-[14px]">visibility</span>
                                                 View Details
                                             </button>
                                         </span>
-                                        <span class="act-slot act-w-amend">
-                                            @if (($isSuperadmin || $isHrAdmin) && in_array($clStatus, ['APPROVED', 'COMPLETED'], true))
-                                            <button type="button"
-                                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
-                                                onclick="openAmendClaimModal({{ $js((string) $cl->id) }}, {{ $js((string) $cl->claim_type) }}, {{ $js($money($cl->amount)) }}, {{ $js($day($cl->purchase_date)) }}, {{ $js(str_replace(["\r", "\n"], ['', ' '], (string) $cl->remarks)) }})">
-                                                <span class="material-symbols-outlined text-[13px]">edit_note</span>
-                                                Amend
-                                            </button>
-                                            @endif
-                                        </span>
-                                        @if ($isHrAdmin && $isPending)
+                                        @if (($isSuperadmin || $isHrAdmin) && in_array($clStatus, ['APPROVED', 'COMPLETED'], true))
+                                        <button type="button"
+                                            class="{{ $amendClass }}"
+                                            onclick="openAmendClaimModal({{ $js((string) $cl->id) }}, {{ $js((string) $cl->claim_type) }}, {{ $js($money($cl->amount)) }}, {{ $js($day($cl->purchase_date)) }}, {{ $js(str_replace(["\r", "\n"], ['', ' '], (string) $cl->remarks)) }})">
+                                            <span class="material-symbols-outlined text-[13px]">edit_note</span>
+                                            Amend
+                                        </button>
+                                        @elseif ($isHrAdmin && $isPending)
                                             {{ $ceoForms('claim', $cl->id, 'claim', ' for RM '.$money($cl->amount)) }}
-                                        @else
-                                            <span class="act-slot act-w-approve-hr"></span><span class="act-slot act-w-reject-hr"></span>
                                         @endif
                                     </div>
                                 </td>
@@ -441,63 +432,53 @@
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined icon-filled text-primary text-[20px]">event_note</span>
-                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Leave Requests ({{ $ceoLeaves->count() }})</h2>
+                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">{{ $ceo }}Leave Requests ({{ $ceoLeaves->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoLeaves->isEmpty())
-                {!! $emptyCard('red', 'event_busy', 'leave requests found', 'There are no CEO leave applications matching status') !!}
+                {!! $emptyCard('red', 'event_busy', 'leave requests found', 'There are no '.$ceo.'leave applications matching status') !!}
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
-                        <thead class="bg-gray-50 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100">
+                    {{-- Changed on request (28 Dec 2026), like the claims list: remarks and MC slip are only in View Details --}}
+                    <table class="w-full text-left whitespace-nowrap">
+                        <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
-                                <th class="px-4 py-3">Applicant</th>
-                                <th class="px-4 py-3">Type</th>
-                                <th class="px-4 py-3">Duration &amp; Dates</th>
-                                <th class="px-4 py-3">Remarks &amp; MC</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right">Actions</th>
+                                <th class="adm-th !pr-3">Applicant</th>
+                                <th class="adm-th !px-3">Leave Type</th>
+                                <th class="adm-th !px-3">Dates</th>
+                                <th class="adm-th !px-3 !text-right">Days</th>
+                                <th class="adm-th !px-3">Status</th>
+                                <th class="adm-th !pl-3 w-px">Actions</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-100 text-sm">
+                        <tbody class="divide-y divide-gray-100">
                             @foreach ($ceoLeaves as $lr)
                             @php
                                 $lrStatus = strtoupper($lr->status ?? 'PENDING');
                                 $isPending = in_array($lrStatus, ['PENDING', 'PENDING_VERIFICATION'], true);
                                 [$bIcon, $bText, $bClass] = $badge('leave', $lr->status);
                             @endphp
-                            <tr class="hover:bg-slate-50 transition-colors">
-                                <td class="px-4 py-3.5">
-                                    <p class="font-bold text-gray-900 text-xs">{{ $lr->employee_name ?? 'CEO' }}</p>
-                                    <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
+                            <tr class="hover:bg-gray-50 transition-colors">
+                                <td class="pl-5 pr-3 py-3 align-middle whitespace-normal min-w-[10rem]">
+                                    <p class="text-sm font-semibold text-gray-900">{{ $lr->employee_name ?? $fallbackName }}</p>
+                                    <p class="text-xs text-gray-500">{{ $jobLine($lr) }}</p>
                                 </td>
-                                <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $lr->leave_type }}</span>
+                                <td class="px-3 py-3 align-middle whitespace-normal min-w-[8rem]">
+                                    <p class="text-sm font-medium text-gray-900">{{ $lr->typeLabel() }}</p>
+                                    <p class="text-xs text-gray-500">#{{ $lr->id }}</p>
                                 </td>
-                                <td class="px-4 py-3.5 text-xs text-gray-600">
-                                    <p class="font-semibold text-gray-900">{{ $day($lr->start_date) }} &rarr; {{ $day($lr->end_date) }}</p>
-                                    <p class="text-[11px] text-gray-400">{{ (int) $lr->total_days }} Day(s)</p>
-                                </td>
-                                <td class="px-4 py-3.5 text-xs text-gray-500 max-w-sm">
-                                    {{ ! empty($lr->remarks) ? $lr->remarks : '—' }}
-                                    @if (! empty($lr->mc_slip_url))
-                                        <div class="mt-1">
-                                            <a href="{{ url('/uploads/'.$lr->mc_slip_url) }}" target="_blank" class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-bold">
-                                                <span class="material-symbols-outlined text-[13px]">attachment</span> View MC Slip
-                                            </a>
-                                        </div>
-                                    @endif
-                                </td>
-                                <td class="px-4 py-3.5">
+                                <td class="px-3 py-3 align-middle text-sm text-gray-700">{{ $day($lr->start_date) }} &rarr; {{ $day($lr->end_date) }}</td>
+                                <td class="px-3 py-3 align-middle text-sm font-semibold text-gray-900 text-right tabular-nums">{{ (int) $lr->total_days }}</td>
+                                <td class="px-3 py-3 align-middle">
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold {{ $bClass }}">{!! $bIcon !!} {{ $bText }}</span>
                                 </td>
-                                <td class="px-4 py-3.5 text-right whitespace-nowrap">
-                                    <div class="act-cell act-cell--tight">
+                                <td class="pl-3 pr-5 py-3 align-middle">
+                                    <div class="flex items-center gap-1.5">
                                         <span class="act-slot act-w-view-hr">
-                                            <button type="button"
-                                                class="px-2.5 py-1 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-lg font-semibold text-xs border border-gray-200 transition-colors"
-                                                data-emp="{{ $lr->employee_name ?? 'CEO' }}"
+                                            <button type="button" class="{{ $viewClass }}"
+                                                data-emp="{{ $lr->employee_name ?? $fallbackName }}"
+                                                data-job="{{ $jobLine($lr) }}"
                                                 data-dates="{{ $day($lr->start_date) }} to {{ $day($lr->end_date) }}"
                                                 data-amount="{{ (int) $lr->total_days }} Days"
                                                 data-remarks="{{ $lr->remarks ?? '' }}"
@@ -506,23 +487,18 @@
                                                 data-amended-at="{{ $lr->last_amended_at ? substr((string) $lr->last_amended_at->format('Y-m-d H:i:s'), 0, 16) : '' }}"
                                                 data-amended-reason="{{ $lr->amendment_reason ?? '' }}"
                                                 onclick="openDetailsModal(this)">
+                                                <span class="material-symbols-outlined text-[14px]">visibility</span>
                                                 View Details
                                             </button>
                                         </span>
-                                        <span class="act-slot act-w-amend">
-                                            @if (($isSuperadmin || $isHrAdmin) && $lrStatus === 'APPROVED')
-                                            <button type="button"
-                                                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100 transition-colors cursor-pointer"
-                                                onclick="openAmendLeaveModal({{ $js((string) $lr->id) }}, {{ $js((string) $lr->leave_type) }}, {{ $js($day($lr->start_date)) }}, {{ $js($day($lr->end_date)) }}, {{ $js((string) (int) $lr->total_days) }}, {{ $js(str_replace(["\r", "\n"], ['', ' '], (string) $lr->remarks)) }})">
-                                                <span class="material-symbols-outlined text-[13px]">edit_note</span>
-                                                Amend
-                                            </button>
-                                            @endif
-                                        </span>
-                                        @if ($isHrAdmin && $isPending)
+                                        @if (($isSuperadmin || $isHrAdmin) && $lrStatus === 'APPROVED')
+                                        <button type="button" class="{{ $amendClass }}"
+                                            onclick="openAmendLeaveModal({{ $js((string) $lr->id) }}, {{ $js((string) $lr->leave_type) }}, {{ $js($day($lr->start_date)) }}, {{ $js($day($lr->end_date)) }}, {{ $js((string) (int) $lr->total_days) }}, {{ $js(str_replace(["\r", "\n"], ['', ' '], (string) $lr->remarks)) }})">
+                                            <span class="material-symbols-outlined text-[13px]">edit_note</span>
+                                            Amend
+                                        </button>
+                                        @elseif ($isHrAdmin && $isPending)
                                             {{ $ceoForms('leave', $lr->id, 'leave request') }}
-                                        @else
-                                            <span class="act-slot act-w-approve-hr"></span><span class="act-slot act-w-reject-hr"></span>
                                         @endif
                                     </div>
                                 </td>
@@ -540,26 +516,27 @@
         <div class="flex items-center justify-between mb-3">
             <div class="flex items-center gap-2">
                 <span class="material-symbols-outlined icon-filled text-primary text-[20px]">commute</span>
-                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">CEO Outstation Trips ({{ $ceoActivities->count() }})</h2>
+                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">{{ $ceo }}Outstation Trips ({{ $ceoActivities->count() }})</h2>
             </div>
         </div>
         <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
             @if ($ceoActivities->isEmpty())
-                {!! $emptyCard('red', 'travel_explore', 'outstation trips found', 'There are no CEO activity reports matching status') !!}
+                {!! $emptyCard('red', 'travel_explore', 'outstation trips found', 'There are no '.$ceo.'activity reports matching status') !!}
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
-                        <thead class="bg-gray-50 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100">
+                    {{-- Changed on request (28 Dec 2026), like the claims list: client, time and details are only in View Details --}}
+                    <table class="w-full text-left whitespace-nowrap">
+                        <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
-                                <th class="px-4 py-3">Applicant</th>
-                                <th class="px-4 py-3">Category</th>
-                                <th class="px-4 py-3">Date &amp; Location</th>
-                                <th class="px-4 py-3">Client &amp; Details</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3 text-right">Actions</th>
+                                <th class="adm-th !pr-3">Applicant</th>
+                                <th class="adm-th !px-3">Category</th>
+                                <th class="adm-th !px-3">Date</th>
+                                <th class="adm-th !px-3">Location</th>
+                                <th class="adm-th !px-3">Status</th>
+                                <th class="adm-th !pl-3 w-px">Actions</th>
                             </tr>
                         </thead>
-                        <tbody class="divide-y divide-gray-100 text-sm">
+                        <tbody class="divide-y divide-gray-100">
                             @foreach ($ceoActivities as $ar)
                             @php
                                 $arStatus = strtoupper($ar->status ?? 'PENDING');
@@ -567,32 +544,27 @@
                                 [$bIcon, $bText, $bClass] = $badge('activity', $ar->status);
                                 $arDate = $day($ar->activity_date);
                             @endphp
-                            <tr class="hover:bg-slate-50 transition-colors">
-                                <td class="px-4 py-3.5">
-                                    <p class="font-bold text-gray-900 text-xs">{{ $ar->employee_name ?? 'CEO' }}</p>
-                                    <span class="text-[10px] text-gray-400 block">Chief Executive Officer</span>
+                            <tr class="hover:bg-gray-50 transition-colors">
+                                <td class="pl-5 pr-3 py-3 align-middle whitespace-normal min-w-[10rem]">
+                                    <p class="text-sm font-semibold text-gray-900">{{ $ar->employee_name ?? $fallbackName }}</p>
+                                    <p class="text-xs text-gray-500">{{ $jobLine($ar) }}</p>
                                 </td>
-                                <td class="px-4 py-3.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 uppercase tracking-wide">{{ $ar->category }}</span>
+                                <td class="px-3 py-3 align-middle whitespace-normal min-w-[8rem]">
+                                    <p class="text-sm font-medium text-gray-900">{{ $ar->categoryLabel() }}</p>
+                                    <p class="text-xs text-gray-500">#{{ $ar->id }}</p>
                                 </td>
-                                <td class="px-4 py-3.5 text-xs text-gray-600">
-                                    <p class="font-semibold text-gray-900">{{ $arDate }}</p>
-                                    <p class="text-[11px] text-gray-400">{{ $ar->location ?? '—' }}</p>
-                                </td>
-                                <td class="px-4 py-3.5 text-xs text-gray-500 max-w-sm">
-                                    <p class="font-semibold text-gray-800">{{ $ar->client_name ?? '' }}</p>
-                                    <p class="text-[11px] text-gray-500 truncate">{{ $ar->activity_details ?? '—' }}</p>
-                                </td>
-                                <td class="px-4 py-3.5">
+                                <td class="px-3 py-3 align-middle text-sm text-gray-700">{{ $arDate }}</td>
+                                <td class="px-3 py-3 align-middle text-sm text-gray-700 whitespace-normal min-w-[8rem] max-w-[16rem] break-words">{{ $ar->location ?: '—' }}</td>
+                                <td class="px-3 py-3 align-middle">
                                     <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold {{ $bClass }}">{!! $bIcon !!} {{ $bText }}</span>
                                 </td>
-                                <td class="px-4 py-3.5 text-right whitespace-nowrap">
-                                    <div class="act-cell act-cell--tight">
+                                <td class="pl-3 pr-5 py-3 align-middle">
+                                    <div class="flex items-center gap-1.5">
                                         <span class="act-slot act-w-view-hr">
-                                            <button type="button"
-                                                class="px-2.5 py-1 bg-gray-100 text-gray-700 hover:bg-gray-200 rounded-lg font-semibold text-xs border border-gray-200 transition-colors"
+                                            <button type="button" class="{{ $viewClass }}"
                                                 data-type="activity"
-                                                data-emp="{{ $ar->employee_name ?? 'CEO' }}"
+                                                data-emp="{{ $ar->employee_name ?? $fallbackName }}"
+                                                data-job="{{ $jobLine($ar) }}"
                                                 data-date="{{ $arDate }}"
                                                 data-dates="{{ $arDate }}"
                                                 data-start-time="{{ $ar->start_time ?? '' }}"
@@ -607,22 +579,18 @@
                                                 data-file="{{ $ar->document_url ?? '' }}"
                                                 data-conflicts="{{ implode('|||', $conflicts('activity_'.$ar->id)) }}"
                                                 onclick="openDetailsModal(this)">
+                                                <span class="material-symbols-outlined text-[14px]">visibility</span>
                                                 View Details
                                             </button>
                                         </span>
-                                        <span class="act-slot act-w-amend">
-                                            @if ($isSuperadmin)
-                                            <button type="button"
-                                                class="px-2.5 py-1 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg font-semibold text-xs border border-amber-200 transition-colors"
-                                                onclick="openAmendActivityModal({{ $js((string) $ar->id) }}, {{ $js((string) $ar->activity_name) }}, {{ $js($arDate) }}, {{ $js($hhmm($ar->start_time)) }}, {{ $js($hhmm($ar->end_time)) }}, {{ $js((string) $ar->location) }}, {{ $js((string) $ar->client_name) }}, {{ $js(str_replace("\n", ' ', (string) $ar->activity_details)) }})">
-                                                Amend
-                                            </button>
-                                            @endif
-                                        </span>
-                                        @if ($isHrAdmin && $isPending)
+                                        @if ($isSuperadmin)
+                                        <button type="button" class="{{ $amendClass }}"
+                                            onclick="openAmendActivityModal({{ $js((string) $ar->id) }}, {{ $js((string) $ar->activity_name) }}, {{ $js($arDate) }}, {{ $js($hhmm($ar->start_time)) }}, {{ $js($hhmm($ar->end_time)) }}, {{ $js((string) $ar->location) }}, {{ $js((string) $ar->client_name) }}, {{ $js(str_replace("\n", ' ', (string) $ar->activity_details)) }})">
+                                            <span class="material-symbols-outlined text-[13px]">edit_note</span>
+                                            Amend
+                                        </button>
+                                        @elseif ($isHrAdmin && $isPending)
                                             {{ $ceoForms('activity', $ar->id, 'outstation trip') }}
-                                        @else
-                                            <span class="act-slot act-w-approve-hr"></span><span class="act-slot act-w-reject-hr"></span>
                                         @endif
                                     </div>
                                 </td>
@@ -814,7 +782,7 @@
     <div>
         <p class="font-label-sm text-label-sm text-secondary uppercase tracking-wider mb-xs">Employee Name</p>
         <p class="font-body-lg text-body-lg text-on-surface font-semibold">{{ $req->employee_name }}</p>
-        <p class="text-xs text-secondary">Chief Executive Officer &bull; Glosev Management</p>
+        <p class="text-xs text-secondary">{{ $jobLine($req) }}{{ $isSuperadmin ? '' : ' • Glosev Management' }}</p>
         @foreach ($conflicts('claim_'.$req->id) as $cf)
             <div class="mt-2 bg-amber-50 text-amber-800 border border-amber-300 text-xs px-2.5 py-1 rounded-md flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-amber-600 text-[15px] shrink-0" style="font-variation-settings:'FILL' 1;">warning</span>
@@ -1222,11 +1190,11 @@
             title: 'Application Details',
             body: GlosevModal.requestBody(button, {
                 contextPath: '',
-                defaultEmployee: 'CEO',
-                employeeSub: 'Chief Executive Officer',
+                defaultEmployee: {{ $js($fallbackName) }},
+                employeeSub: button.getAttribute('data-job'),
                 dateLabel: 'Dates',
                 valueLabel: 'Duration / Category',
-                activityTitle: 'CEO Activity',
+                activityTitle: {{ $js($ceo.'Activity') }},
                 remarksLabel: 'Details / Remarks',
                 attachText: 'View Attachment',
                 useAudit: true,
