@@ -41,6 +41,41 @@ class ApprovalNotifier
         });
     }
 
+    /** New (29 Dec 2026, B6): the Superadmin decided a request to cancel an approved leave. */
+    public function leaveCancellation(int $userId, string $type, string $start, string $end, bool $approved): void
+    {
+        $this->run($userId, function () use ($userId, $type, $start, $end, $approved) {
+            $label = $approved ? 'Approved' : 'Rejected';
+            $result = $approved
+                ? 'The leave is cancelled and its days are back in your leave balance.'
+                : 'The leave stays approved and still counts against your leave balance.';
+            $this->notifications->create(
+                $userId,
+                $approved ? 'LEAVE_CANCELLATION_APPROVED' : 'LEAVE_CANCELLATION_REJECTED',
+                "Leave Cancellation $label",
+                "Your request to cancel your $type ($start to $end) has been ".strtolower($label).". $result"
+            );
+
+            $to = $this->recipients->userEmail($userId);
+            if ($to === null) {
+                return;
+            }
+            $this->email->sendLater(
+                $to,
+                "Leave Cancellation $label",
+                $this->email->html(
+                    'LEAVE MANAGEMENT', "Leave Cancellation $label", 'Team Member',
+                    'Your request to cancel an approved leave has been '.strtolower($label).' by the Superadmin. '.$result,
+                    'Decision Summary:',
+                    "<strong>Status:</strong> ".($approved ? 'Cancelled' : 'Approved').'<br><strong>Leave Type:</strong> '.e($type)
+                        .'<br><strong>Period:</strong> '.e($start).' to '.e($end),
+                    'View in HRMS →', $this->email->url('/leave.jsp'),
+                    'Please check your personal leave records in Glosev HRMS for updated balance details.'
+                )
+            );
+        });
+    }
+
     /**
      * The in-app notice is Java's. The e-mail is ClaimNotifier::decided (reworded on request, 23 Dec 2026), and a claim
      * approved for payout also goes to Finance (ClaimNotifier::awaitingPayout, new).

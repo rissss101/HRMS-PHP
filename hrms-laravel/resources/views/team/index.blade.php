@@ -476,6 +476,7 @@
                         <option value="BLOCKED">Payment Blocked</option>
                         <option value="INCOMPLETE">Incomplete</option>
                         <option value="EXPIRED">Expired</option>
+                        <option value="CANCELLED">Cancelled</option>
                         <option value="PRESENT">Present</option>
                         <option value="LATE">Late</option>
                         <option value="MISSED_PUNCH">Missed Punch</option>
@@ -606,7 +607,7 @@
                                 [$statusCss, $dotCss] = match ($lr->status) {
                                     'APPROVED' => ['bg-green-50 text-green-700 border border-green-200', 'bg-green-500'],
                                     'REJECTED' => ['bg-red-50 text-red-700 border border-red-200', 'bg-red-500'],
-                                    'EXPIRED' => ['bg-slate-100 text-slate-500 border border-slate-200', 'bg-slate-400'],
+                                    'EXPIRED', 'CANCELLED' => ['bg-slate-100 text-slate-500 border border-slate-200', 'bg-slate-400'],
                                     default => ['bg-amber-50 text-amber-700 border border-amber-200', 'bg-amber-500'],
                                 };
                                 $modalArgs = [$lr->employee_name, $lr->leave_type, $start, $end, (string) $lr->days(), $lr->remarks, $lr->status, $lr->mc_slip_url];
@@ -862,7 +863,7 @@
                             <tr class="hover:bg-surface-container-lowest transition-colors filterable-row"
                                 data-staff="{{ $att->employee_name }}"
                                 data-date="{{ $att->isoDate() }}"
-                                data-search="{{ $att->employee_name }} {{ $att->work_mode }} {{ $att->status }} {{ $att->remarks }}"
+                                data-search="{{ $att->employee_name }} {{ $att->work_mode }} {{ $att->shiftLabel() }} {{ $att->status }} {{ $att->remarks }}"
                                 data-status="{{ $att->status }}"
                                 data-ot="{{ $att->overtimeText() }}">
                                 <td class="py-md px-lg align-middle font-semibold">{{ $att->employee_name }}</td>
@@ -871,6 +872,7 @@
                                     <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium {{ $modeCss }}">
                                         {{ $att->work_mode }}
                                     </span>
+                                    @if ($att->shiftLabel())<div class="text-[11px] font-semibold text-secondary mt-0.5">{{ $att->shiftLabel() }}</div>@endif
                                 </td>
                                 <td class="py-md px-lg align-middle text-secondary whitespace-nowrap">{{ $att->clockInText() }}</td>
                                 <td class="py-md px-lg align-middle text-secondary whitespace-nowrap">{{ $att->clockOutText() }}</td>

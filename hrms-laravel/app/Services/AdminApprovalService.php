@@ -281,7 +281,7 @@ class AdminApprovalService
     {
         $row = DB::table('attendance_logs as a')->join('users as u', 'a.user_id', '=', 'u.id')
             ->where('a.id', $logId)
-            ->selectRaw('a.attendance_date, a.clock_in_time, a.clock_out_time, a.proposed_clock_out, u.full_name, u.email')
+            ->selectRaw('a.attendance_date, a.clock_in_time, a.clock_out_time, a.proposed_clock_out, a.office_shift, u.full_name, u.email')
             ->first();
         if ($row === null) {
             return false;
@@ -301,7 +301,7 @@ class AdminApprovalService
                 "UPDATE attendance_logs SET clock_in_time = ?, clock_out_time = ?, total_hours = ?, status = IF(status = 'MISSED_PUNCH', ?, status), correction_requested = 0,
                     last_amended_by = ?, last_amended_at = NOW(), amendment_reason = ? WHERE id = ?",
                 [$finalIn?->format('Y-m-d H:i:s'), $finalOut?->format('Y-m-d H:i:s'), $hours,
-                    $finalIn ? $this->attendance->statusFor($finalIn) : 'PRESENT', $this->userIdOrNull($adminUserId),
+                    $finalIn ? $this->attendance->statusFor($finalIn, $row->office_shift) : 'PRESENT', $this->userIdOrNull($adminUserId),
                     $remarks !== null && trim($remarks) !== '' ? trim($remarks) : 'Approved attendance amendment', $logId]
             ) > 0;
         } catch (QueryException $e) {

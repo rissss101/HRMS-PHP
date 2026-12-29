@@ -69,8 +69,9 @@ class ApprovalController extends Controller
             $label = match (strtolower((string) $type)) {
                 'leave' => 'Leave', 'claim' => 'Claim', 'activity' => 'Activity', default => 'Request',
             };
-            // B41: Java compares with "rejected" but the form sends "Reject", so a rejection is announced as "approved".
-            $verb = strcasecmp((string) $action, 'rejected') === 0 ? 'rejected' : 'approved';
+            // B41, fixed on request (29 Dec 2026): Java compared only with "rejected", but the form sends "Reject",
+            // so every rejection was announced as "approved".
+            $verb = in_array(strtolower((string) $action), ['reject', 'rejected'], true) ? 'rejected' : 'approved';
             $toast = in_array(strtolower((string) $action), ['bulkapprove', 'approvebatch'], true)
                 ? "$label requests approved successfully."
                 : "$label request $verb successfully.";

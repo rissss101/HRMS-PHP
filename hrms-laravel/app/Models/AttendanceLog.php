@@ -26,6 +26,42 @@ class AttendanceLog extends Model
         return $this->belongsTo(User::class, 'last_amended_by');
     }
 
+    /*
+     * New on request (29 Dec 2026), no Java original: office_shift holds the office and the start of the shift chosen at
+     * clock-in ("PDN 08:00"). It is empty for WFH, Outstation and older records, which keep 09:00. Every shift is 9 hours.
+     */
+    public const DEFAULT_SHIFT_START = '09:00';
+
+    public const SHIFT_HOURS = 9;
+
+    public static function shiftStartOf(?string $officeShift): string
+    {
+        return preg_match('/(\d\d:\d\d)$/', (string) $officeShift, $found) ? $found[1] : self::DEFAULT_SHIFT_START;
+    }
+
+    public static function minutesOfDay(string $time): int
+    {
+        return (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2);
+    }
+
+    /** "17:00" for a shift that starts at 08:00. */
+    public static function shiftEndOf(?string $officeShift): string
+    {
+        return sprintf('%02d:%s', (int) substr(self::shiftStartOf($officeShift), 0, 2) + self::SHIFT_HOURS, substr(self::shiftStartOf($officeShift), 3, 2));
+    }
+
+    /** "PDN, 8am" for the history lists, null when no office was chosen. */
+    public function shiftLabel(): ?string
+    {
+        if (! preg_match('/^(.+) (\d\d):(\d\d)$/', (string) $this->office_shift, $found)) {
+            return null;
+        }
+        [, $office, $hour, $minute] = $found;
+
+        return ($office === 'HQ' ? 'HQ Office' : $office).', '.(((int) $hour + 11) % 12 + 1)
+            .($minute === '00' ? '' : ':'.$minute).((int) $hour < 12 ? 'am' : 'pm');
+    }
+
     /** "apartment" anywhere in a location is shown as "Office". */
     public static function sanitizeLocation(?string $location): ?string
     {

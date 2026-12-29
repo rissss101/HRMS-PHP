@@ -140,6 +140,39 @@
                     </div>
                 </div>
 
+                {{-- New on request (2026-12-29): the staff user manual. Hidden when the file is not on the server. --}}
+                @if ($userManual)
+                <div class="widget-card" id="userManualCard">
+                    <div class="widget-header flex justify-between items-center">
+                        <div class="flex items-center gap-xs">
+                            <span class="material-symbols-outlined text-primary text-[20px]" style="font-variation-settings:'FILL' 1;">menu_book</span>
+                            <h2 class="font-headline-md text-headline-md text-on-surface">User Manual</h2>
+                        </div>
+                    </div>
+                    <div class="widget-body flex flex-col gap-md">
+                        <div class="flex items-start gap-sm">
+                            <div class="w-10 h-12 rounded-md bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
+                                <span class="text-[10px] font-bold text-red-700 tracking-wide">PDF</span>
+                            </div>
+                            <div class="min-w-0">
+                                <p class="font-body-md text-body-md text-on-surface font-semibold">Glosev HRMS User Manual</p>
+                                <p class="font-body-sm text-body-sm text-secondary mt-0.5">Step-by-step help for every page of the system. PDF, {{ $userManual['size'] }}.</p>
+                            </div>
+                        </div>
+                        <div class="flex gap-sm">
+                            <a href="{{ $userManual['url'] }}" target="_blank" rel="noopener"
+                               class="flex-1 inline-flex items-center justify-center gap-xs h-10 rounded-md bg-primary text-on-primary text-sm font-semibold hover:bg-primary-container transition-colors">
+                                <span class="material-symbols-outlined text-[18px]">open_in_new</span> Open
+                            </a>
+                            <a href="{{ $userManual['url'] }}" download="Glosev HRMS User Manual.pdf"
+                               class="flex-1 inline-flex items-center justify-center gap-xs h-10 rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface text-sm font-semibold hover:bg-surface-container transition-colors">
+                                <span class="material-symbols-outlined text-[18px]">download</span> Download
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                @endif
+
             </div>
 
             <!-- ── Right Column: Banking & Statutory Info ───────────────────── -->

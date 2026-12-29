@@ -11,6 +11,7 @@ use App\Services\AdminContext;
 use App\Services\ApprovalService;
 use App\Services\ClaimService;
 use App\Services\ConflictDetectionService;
+use App\Services\LeaveCancellationService;
 use App\Services\LeaveSweepService;
 use App\Services\PdfExport;
 use App\Exceptions\InsufficientBalanceException;
@@ -85,6 +86,8 @@ class ApprovalController extends Controller
             $activities = $this->admin->activities(false, $all ?? 'ALL');
         }
         $totalCeoPending = $counts['leaves'] + $counts['claims'] + $counts['activities'];
+        // New (29 Dec 2026, B6): requests to cancel approved leave, decided by the Superadmin.
+        $cancellations = app(LeaveCancellationService::class);
         $transfers = $this->approvals->pendingTransfers();
         $error = session('adminError');
         $success = session('adminSuccess');
@@ -109,6 +112,8 @@ class ApprovalController extends Controller
             'pendingStatutoryCount' => $this->admin->pendingStatutoryCount(),
             'pendingBankCount' => $this->admin->pendingBankCount(),
             'pendingAttendanceCount' => $this->admin->pendingAttendanceCount(),
+            'cancellationRequests' => $who['super'] ? $cancellations->waiting() : collect(),
+            'pendingCancellationCount' => $who['super'] ? $cancellations->waitingCount() : 0,
             'pendingTransfers' => $transfers,
             'pendingTransfersCount' => $transfers->count(),
             'conflictFlags' => $conflicts->buildFlags($who['hr'] ? $leaves : collect(), $who['hr'] ? $claims : collect(), $who['hr'] ? $activities : collect()),
@@ -137,6 +142,8 @@ class ApprovalController extends Controller
             'rejectBank' => $this->rejectBank($request, $admins),
             'approveAttendance' => $this->approveAttendance($request, $admins),
             'rejectAttendance' => $this->rejectAttendance($request, $admins),
+            'approveCancellation' => $this->approveCancellation($request, $admins),
+            'rejectCancellation' => $this->rejectCancellation($request, $admins),
             default => $this->session($admins) === null
                 ? $this->loginRedirect()
                 : $this->landing(['error' => 'Invalid approval action specified.']),
@@ -350,6 +357,41 @@ class ApprovalController extends Controller
             : "$label request #$id rejected.";
 
         return $this->go($kind, 'ALL', null, $text);
+    }
+
+    public function approveCancellation(Request $request, AdminContext $admins): RedirectResponse
+    {
+        return $this->decideCancellation($request, $admins, true);
+    }
+
+    public function rejectCancellation(Request $request, AdminContext $admins): RedirectResponse
+    {
+        return $this->decideCancellation($request, $admins, false);
+    }
+
+    /** New (29 Dec 2026, B6): the Superadmin approves or rejects a request to cancel an approved leave. */
+    private function decideCancellation(Request $request, AdminContext $admins, bool $approve): RedirectResponse
+    {
+        $who = $this->who($admins);
+        if ($who === null) {
+            return $this->loginRedirect();
+        }
+        if (! $who['super']) {
+            abort(403, 'Only Superadmin can approve or reject leave cancellation requests.');
+        }
+        $idText = $this->param($request, 'requestId');
+        $id = $this->int($idText);
+        if ($id === null) {
+            return $this->go('cancellations', null, 'Error processing cancellation request: '.$this->numberError($idText));
+        }
+
+        if (($error = app(LeaveCancellationService::class)->decide($id, $approve)) !== null) {
+            return $this->go('cancellations', null, $error);
+        }
+
+        return $this->go('cancellations', null, null, $approve
+            ? "Cancellation of leave #$id approved. The leave is now Cancelled and its days are back in the staff member's balance."
+            : "Cancellation request for leave #$id rejected. The leave stays approved.");
     }
 
     public function approveAttendance(Request $request, AdminContext $admins): RedirectResponse

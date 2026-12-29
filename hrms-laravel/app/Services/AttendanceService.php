@@ -16,27 +16,54 @@ use Illuminate\Support\Facades\DB;
 class AttendanceService
 {
     /**
-     * Office attendance is accepted inside any one of these areas: name, latitude, longitude, radius in metres.
-     * Java knows the Glosev Office only; PDN and Polisas were added on request (2026-12-28).
+     * The offices: name, latitude, longitude, radius in metres, and the times a shift may start there.
+     * Java knows one office and one shift (9:00). PDN and Polisas were added on request (2026-12-28), and each office
+     * got its own hours on request (2026-12-29); PDN has two shifts and the staff member says which one they work.
      */
     private const OFFICE_AREAS = [
-        ['Glosev Office', 3.1106256053309664, 101.66569647961381, 50.0],
-        ['PDN', 3.173301594976001, 101.70638065263081, 50.0],
-        ['Polisas', 3.862073, 103.316798, 500.0],
+        'HQ' => ['HQ Office', 3.1106256053309664, 101.66569647961381, 150.0, ['09:00']],
+        'PDN' => ['PDN', 3.173301594976001, 101.70638065263081, 150.0, ['08:00', '11:00']],
+        'Polisas' => ['Polisas', 3.862073, 103.316798, 500.0, ['08:00']],
     ];
 
-    /** The shift starts at 9:00, here as minutes of the day (Java: SHIFT_START). */
-    private const SHIFT_START = 9 * 60;
+    /** Clock-ins later than this after the start of the shift are LATE. */
+    public const GRACE_MINUTES = 15;
 
-    /** Clock-ins after this time are LATE. */
-    private const GRACE_LIMIT = '09:15:00';
+    /** @return array<string, array{name: string, starts: array<int, string>}> by office code, for the clock-in form */
+    public function offices(): array
+    {
+        return array_map(fn (array $area) => ['name' => $area[0], 'starts' => $area[4]], self::OFFICE_AREAS);
+    }
 
-    /** Null inside any of the office areas, otherwise the message with the nearest one. */
-    public function outOfOfficeRange(float $lat, float $lng): ?string
+    /**
+     * The value of attendance_logs.office_shift for the posted choice, e.g. "PDN 08:00", or null when the choice is not
+     * complete. No office means HQ, and where an office has one shift the posted start is ignored.
+     */
+    public function officeShift(?string $office, ?string $start): ?string
+    {
+        $office = trim((string) $office) === '' ? 'HQ' : trim($office);
+        $starts = self::OFFICE_AREAS[$office][4] ?? null;
+
+        if ($starts === null) {
+            return null;
+        }
+        if (count($starts) === 1) {
+            return $office.' '.$starts[0];
+        }
+
+        return in_array($start, $starts, true) ? $office.' '.$start : null;
+    }
+
+    /**
+     * Null inside the area of the office in $officeShift, or inside any area without one (clock-out). Otherwise the
+     * message with that office, or with the nearest one.
+     */
+    public function outOfOfficeRange(float $lat, float $lng, ?string $officeShift = null): ?string
     {
         $nearest = null;
+        $code = $officeShift === null ? null : explode(' ', $officeShift)[0];
 
-        foreach (self::OFFICE_AREAS as [$name, $areaLat, $areaLng, $radius]) {
+        foreach ($code === null ? self::OFFICE_AREAS : [self::OFFICE_AREAS[$code]] as [$name, $areaLat, $areaLng, $radius]) {
             $distance = $this->distance($lat, $lng, $areaLat, $areaLng);
 
             if ($distance <= $radius) {
@@ -151,12 +178,24 @@ class AttendanceService
      */
     public function lateLogs(array $userIds, string $start, string $end): Collection
     {
+        // Each row is judged by its own shift start (office_shift), so the grace time is checked here and not in SQL.
         return AttendanceLog::whereIn('user_id', $userIds)
             ->whereBetween('attendance_date', [$start, $end])
             ->whereIn('status', ['LATE', 'MISSED_PUNCH'])
-            ->whereTime('clock_in_time', '>', self::GRACE_LIMIT)
+            ->whereNotNull('clock_in_time')
             ->orderByDesc('attendance_date')->get()
-            ->each(fn (AttendanceLog $log) => $log->late_minutes = $log->clock_in_time->hour * 60 + $log->clock_in_time->minute - self::SHIFT_START);
+            ->filter(fn (AttendanceLog $log) => $this->isLate($log->clock_in_time, $log->office_shift))
+            ->values()
+            ->each(fn (AttendanceLog $log) => $log->late_minutes = $log->clock_in_time->hour * 60 + $log->clock_in_time->minute
+                - AttendanceLog::minutesOfDay(AttendanceLog::shiftStartOf($log->office_shift)));
+    }
+
+    /** After the grace time of the shift, to the second: 09:15:00 is on time, 09:15:01 is late. */
+    private function isLate(Carbon $clockIn, ?string $officeShift): bool
+    {
+        $limit = AttendanceLog::minutesOfDay(AttendanceLog::shiftStartOf($officeShift)) + self::GRACE_MINUTES;
+
+        return $clockIn->hour * 3600 + $clockIn->minute * 60 + $clockIn->second > $limit * 60;
     }
 
     public function approvedLeaveOn(int $userId, Carbon $date): ?string
@@ -182,23 +221,24 @@ class AttendanceService
             : ($activity->activity_name ?? 'Approved Activity');
     }
 
-    /** LATE or PRESENT, by the time of the clock-in. */
-    public function statusFor(Carbon $clockIn): string
+    /** LATE or PRESENT, by the time of the clock-in and the start of the shift (9:00 without one). */
+    public function statusFor(Carbon $clockIn, ?string $officeShift = null): string
     {
-        return $clockIn->format('H:i:s') > self::GRACE_LIMIT ? 'LATE' : 'PRESENT';
+        return $this->isLate($clockIn, $officeShift) ? 'LATE' : 'PRESENT';
     }
 
     /** One row per user per day; clocking in again updates the location and work mode. */
-    public function clockIn(int $userId, ?string $workMode, string $location, ?string $lat, ?string $lng, ?string $remarks): bool
+    public function clockIn(int $userId, ?string $workMode, string $location, ?string $lat, ?string $lng, ?string $remarks, ?string $officeShift = null): bool
     {
-        $status = $this->statusFor(now());
+        $status = $this->statusFor(now(), $officeShift);
 
         return $this->attempt(fn () => DB::statement(
             "INSERT INTO attendance_logs
-             (user_id, attendance_date, clock_in_time, work_mode, status,
+             (user_id, attendance_date, clock_in_time, work_mode, office_shift, status,
               clock_in_location, location_name, clock_in_lat, clock_in_lng, remarks)
-             VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?, ?, NOW(), ?, ?, ?, ?, ?, ?, ?, ?)
              ON DUPLICATE KEY UPDATE
+               office_shift = IF(clock_in_time IS NULL, VALUES(office_shift), office_shift),
                clock_in_time = IF(clock_in_time IS NULL, NOW(), clock_in_time),
                work_mode = VALUES(work_mode),
                status = IF(status = 'MISSED_PUNCH' OR status = 'ABSENT', VALUES(status), status),
@@ -207,7 +247,7 @@ class AttendanceService
                clock_in_lat = VALUES(clock_in_lat),
                clock_in_lng = VALUES(clock_in_lng),
                remarks = IF(VALUES(remarks) IS NOT NULL, VALUES(remarks), remarks)",
-            [$userId, today()->toDateString(), strtoupper($this->workMode($workMode)), $status,
+            [$userId, today()->toDateString(), strtoupper($this->workMode($workMode)), $officeShift, $status,
                 $location, $location, $lat, $lng, $remarks],
         ));
     }
@@ -266,7 +306,7 @@ class AttendanceService
         return $this->attempt(fn () => AttendanceLog::where('id', $logId)->update([
             'clock_out_time' => $log->proposed_clock_out->format('Y-m-d H:i:s'),
             'total_hours' => $this->hoursBetween($log->clock_in_time, $log->proposed_clock_out),
-            'status' => $this->statusFor($log->clock_in_time),
+            'status' => $this->statusFor($log->clock_in_time, $log->office_shift),
             'correction_requested' => 0,
         ]));
     }

@@ -45,6 +45,28 @@ class ProfileModuleTest extends LocalDatabaseTestCase
         $this->actingAs($this->staff())->get('/onboarding')->assertRedirect(route('dashboard'));
     }
 
+    /** New on request (2026-12-29): the user manual on My Profile. */
+    public function test_profile_links_the_user_manual_when_it_is_on_the_server(): void
+    {
+        Storage::fake('uploads');
+        $user = $this->staff();
+
+        $this->actingAs($user)->get('/profile')->assertOk()->assertDontSee('userManualCard');
+
+        Storage::disk('uploads')->put('Media/Glosev HRMS User Manual.pdf', '%PDF-1.7 '.str_repeat('x', 2 * 1048576));
+        $url = '/Upload/Media/Glosev%20HRMS%20User%20Manual.pdf';
+        $this->actingAs($user)->get('/profile')->assertOk()
+            ->assertSee('userManualCard')->assertSee('User Manual')->assertSee('PDF, 2.0 MB.')
+            ->assertSee(url($url), false)->assertSee('download="Glosev HRMS User Manual.pdf"', false);
+
+        $file = $this->actingAs($user)->get($url)->assertOk();
+        $this->assertSame('application/pdf', $file->headers->get('Content-Type'));
+        $this->assertStringStartsWith('inline', (string) $file->headers->get('Content-Disposition'));
+
+        auth('web')->logout();
+        $this->get($url)->assertRedirect(); // signed-out visitors go to the login page
+    }
+
     public function test_onboarding_saves_details_files_documents_and_assets(): void
     {
         Storage::fake('uploads');

@@ -11,6 +11,7 @@ use App\Services\ProfileService;
 use App\Services\ReminderService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
 
 // Replaces: hrms-java/.../controller/ProfileController.java
@@ -43,6 +44,7 @@ class ProfileController extends Controller
             'pendingBankRequest' => $this->profile->pendingBankRequest($user->id),
             'unreadNotifs' => $notifications->unread($user->id),
             'isStatutoryLocked' => $this->profile->hasStatutoryNumbers($user),
+            'userManual' => $this->userManual(),
             'errorMsg' => $value('error'),
             'successMsg' => $value('message'),
         ]);
@@ -209,6 +211,27 @@ class ProfileController extends Controller
     private function user(Request $request): User
     {
         return $request->user();
+    }
+
+    /**
+     * New on request (2026-12-29): the staff user manual (config hrms.user_manual), opened through FileController.
+     * Null when the file is not on this server, so no broken link is shown.
+     *
+     * @return array{url: string, size: string}|null
+     */
+    private function userManual(): ?array
+    {
+        $path = (string) config('hrms.user_manual');
+        $disk = Storage::disk('uploads');
+
+        if ($path === '' || ! $disk->exists($path)) {
+            return null;
+        }
+
+        return [
+            'url' => url('Upload/'.implode('/', array_map('rawurlencode', explode('/', $path)))),
+            'size' => number_format($disk->size($path) / 1048576, 1).' MB',
+        ];
     }
 
     private function message(string $text): RedirectResponse

@@ -44,15 +44,16 @@ class TeamRankingService
             'LATE' => $this->late($ids, $period['start'], $period['end']),
         };
         $byPerson = $records->groupBy('userId');
+        $year = (int) substr($period['start'], 0, 4);
 
-        $rows = array_map(function ($m) use ($byPerson, $type, $byDays) {
+        $rows = array_map(function ($m) use ($byPerson, $type, $byDays, $year) {
             $own = $byPerson->get((int) $m->id, collect());
 
             return [
                 'userId' => (int) $m->id, 'name' => (string) $m->full_name, 'department' => (string) $m->department_name,
                 ...match ($type) {
                     'CLAIM' => $this->claimSummary($own),
-                    'LEAVE' => $this->leaveSummary($own),
+                    'LEAVE' => $this->leaveSummary($own, (int) $m->id, $year),
                     'LATE' => $this->lateSummary($own, $byDays),
                 },
                 'records' => $own->pluck('cells')->all(),
@@ -145,14 +146,20 @@ class TeamRankingService
         return round($total * $share, 1);
     }
 
-    private function leaveSummary(Collection $own): array
+    /**
+     * Changed on request (2026-12-29): each type also carries the days left of the year of the period ("balance"), shown
+     * in brackets in the bar and the details, e.g. "AL 16 (2)". The line under the name keeps the used days only.
+     */
+    private function leaveSummary(Collection $own, int $userId, int $year): array
     {
         $days = $own->groupBy('code')->map(fn (Collection $r) => round($r->sum('days'), 1));
         $parts = $totals = [];
         foreach (self::LEAVE_TYPES as $code => $label) {
             if (($days[$code] ?? 0) > 0) {
-                $parts[] = ['code' => $code, 'label' => $label, 'value' => $days[$code], 'text' => $this->count($days[$code], 'day')];
-                $totals[] = [$label, $this->count($days[$code], 'day')];
+                $left = $this->balances->remainingFor($userId, $code, $year);
+                $text = $this->count($days[$code], 'day').' ('.Balance::days($left).' left)';
+                $parts[] = ['code' => $code, 'label' => $label, 'value' => $days[$code], 'balance' => $left, 'text' => $text];
+                $totals[] = [$label, $text];
             }
         }
         $total = round($days->sum(), 1);

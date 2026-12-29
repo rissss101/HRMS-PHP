@@ -122,7 +122,8 @@
         PENDING_CANCELLATION: { label: 'Cancellation Requested', tone: 'orange' },
         AUTO_CONVERTED:       { label: 'Auto Converted',         tone: 'purple' },
         COMPLETED:            { label: 'Completed',              tone: 'gray' },
-        EXPIRED:              { label: 'Expired',                tone: 'slate' }
+        EXPIRED:              { label: 'Expired',                tone: 'slate' },
+        CANCELLED:            { label: 'Cancelled',              tone: 'slate' }  // new, 29 Dec 2026 (B6)
     };
 
     function leaveStatus(raw) {

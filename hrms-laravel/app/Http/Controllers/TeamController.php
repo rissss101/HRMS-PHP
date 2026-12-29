@@ -64,6 +64,7 @@ class TeamController extends Controller
             'showAiPanel' => true,
             'rankingTypes' => TeamRankingService::TYPES,
             'rankingLeaveTypes' => TeamRankingService::LEAVE_TYPES,
+            'rankingDepartments' => $all ? collect($members)->pluck('department_name')->filter(fn ($d) => trim((string) $d) !== '')->unique()->sort()->values()->all() : [],
             // Attendance correction buttons: a real Superadmin only, never an HR Admin login (2026-12-16).
             'isSuperAdmin' => ($admin instanceof SuperAdmin && $admin->isSuperadmin()) || ($staff?->isSuperadmin() ?? false),
             'todayFormatted' => Carbon::today()->format('l, j F Y'),
@@ -91,6 +92,11 @@ class TeamController extends Controller
         }
 
         $members = $all ? $this->team->membersForCeo() : $this->team->membersForHod((int) $staff->id);
+        // New on request (2026-12-29): those who see everyone can narrow the chart to one department.
+        $department = trim((string) $this->param($request, 'department'));
+        if ($all && $department !== '') {
+            $members = array_values(array_filter($members, fn ($m) => (string) $m->department_name === $department));
+        }
 
         return response()->json($ranking->build($members, $type, $this->param($request, 'rankBy') === 'DAYS', $period))
             ->header('Cache-Control', 'no-store');

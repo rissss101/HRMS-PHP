@@ -340,19 +340,29 @@ class AuthenticatorTest extends LocalDatabaseTestCase
         $this->artisan('hrms:reset-authenticator', ['username' => 'nobody'])->assertFailed();
     }
 
-    // ── E-mail during testing ────────────────────────────────────────────────
+    // ── E-mail recipients ────────────────────────────────────────────────────
 
-    /** With MAIL_TO_ADDRESS (local only) every message goes to the one test inbox, whatever address was registered. */
-    public function test_all_mails_of_a_registration_go_to_the_test_inbox(): void
+    /** The one test inbox of 23 December 2026 is gone: every message goes to the person it is for, whatever is left in .env. */
+    public function test_all_mails_of_a_registration_go_to_the_person_who_registered(): void
     {
-        config(['mail.default' => 'array', 'mail.to' => ['address' => 'inbox@example.test', 'name' => 'HRMS Test Inbox']]);
-        Mail::swap(new MailManager($this->app));
+        foreach (['MAIL_TO_ADDRESS' => 'inbox@example.test', 'APP_ENV' => 'local'] as $name => $value) {
+            $before[$name] = $_ENV[$name] ?? null;
+            $_ENV[$name] = $_SERVER[$name] = $value;
+        }
+        $settings = require config_path('mail.php');
+        foreach ($before as $name => $value) {
+            if ($value === null) {
+                unset($_ENV[$name], $_SERVER[$name]);
+            } else {
+                $_ENV[$name] = $_SERVER[$name] = $value;
+            }
+        }
+        $this->assertArrayNotHasKey('to', $settings);
 
+        config(['mail' => ['default' => 'array'] + $settings]);
+        Mail::swap(new MailManager($this->app));
         $user = $this->approved();
-        $sent = Mail::mailer('array')->getSymfonyTransport()->messages();
-        $body = $sent->last()->getOriginalMessage()->getHtmlBody();
-        $this->assertStringContainsString($user->email, $body); // tells the test accounts apart
-        preg_match('/href="([^"]*\/auth\/activate\/[^"]*)"/', $body, $match);
+        preg_match('/href="([^"]*\/auth\/activate\/[^"]*)"/', Mail::mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage()->getHtmlBody(), $match);
         $link = html_entity_decode($match[1]);
         $this->post($link, ['code' => $this->appCode($this->scan($this->get($link)))])->assertSessionHas('message');
 
@@ -360,7 +370,7 @@ class AuthenticatorTest extends LocalDatabaseTestCase
         $this->assertSame(['Activate your Glosev HRMS Account', 'Glosev HRMS Registration Successful'],
             $sent->map(fn ($m) => $m->getOriginalMessage()->getSubject())->all());
         foreach ($sent as $message) {
-            $this->assertSame(['inbox@example.test'], array_map(fn ($a) => $a->getAddress(), $message->getEnvelope()->getRecipients()));
+            $this->assertSame([$user->email], array_map(fn ($a) => $a->getAddress(), $message->getEnvelope()->getRecipients()));
         }
     }
 }

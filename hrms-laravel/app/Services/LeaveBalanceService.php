@@ -85,6 +85,19 @@ class LeaveBalanceService
         return new Balance($type, (float) $row->total_allocated, round((float) $row->total_used, 1), $this->adjustments($userId, $type, $year));
     }
 
+    /**
+     * New on request (2026-12-29), for the Team Ranking chart: the days left of a year, read only. Nothing is created or
+     * recalculated: a missing row counts with the allocation it would get, and the used days are counted from the leave.
+     */
+    public function remainingFor(int $userId, string $type, int $year): float
+    {
+        $type = $this->normalize($type);
+        $allocated = DB::scalar('SELECT total_allocated FROM leave_balances WHERE user_id = ? AND leave_type = ? AND year = ?', [$userId, $type, $year]);
+        $allocated ??= $this->allocationFor($type, $type === 'AL' ? $this->carryIn($userId, $year) : 0.0, $this->adjustments($userId, $type, $year));
+
+        return round((float) $allocated - $this->countedDays($userId, $type, $year, false), 1);
+    }
+
     /** All balances of a year for the pages, recalculated first. @return array<string, Balance> */
     public function forUser(int $userId, int $year): array
     {

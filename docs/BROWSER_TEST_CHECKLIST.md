@@ -9,7 +9,7 @@ Rows were updated on 16 December 2026 for the new rules: payouts are Finance dep
 1. **Back up `hrms_db_laravel`** (phpMyAdmin → Export). Testing changes data, and simply opening the leave, claims, approvals or activity page can expire or convert old requests.
 2. `php.ini` already has `upload_max_filesize=25M`, `post_max_size=256M`, `max_file_uploads=100`, `memory_limit=512M` (set 16 December). Still to do: point `curl.cainfo` to a certificate bundle (needed for Google holidays and Gemini). Restart `php artisan serve` after any `php.ini` change.
 3. From `hrms-laravel/` run `php artisan cache:clear`, then `php artisan serve`, and open `http://localhost:8000`.
-4. The local `.env` sends real e-mails, all of them to the one inbox in `MAIL_TO_ADDRESS` (since 23 December). "Check the mail log" means that inbox. With `MAIL_MAILER=log` instead, nothing is sent and the e-mails are in `hrms-laravel/storage/logs/laravel.log`.
+4. The local `.env` sends real e-mails **to the real recipients** (since 28 December; the one test inbox is gone). "Check the mail log" means their inbox. With `MAIL_MAILER=log` instead, nothing is sent and the e-mails are in `hrms-laravel/storage/logs/laravel.log`.
 5. Allow location access in the browser. Open the browser console (F12) and report any red error.
 
 ## Accounts
@@ -62,20 +62,29 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 3.5 | ST | "+ Add Asset", register one | Listed on the profile | Pass |
 | 3.6 | ST | "Update Bank Details", submit; try again | Second request refused until the first is cancelled with "Cancel Request" | Pass |
 | 3.7 | ST | Same for statutory details (the button appears once details are saved and locked) | Same; the update button is disabled while pending | Pass |
+| 3.8 | New account | On the onboarding page type `/dashboard`, `/attendance`, `/activity`, `/Payroll` in the address bar | Each time back on the onboarding page (B109) | Pass in headless Edge, 29 Dec |
+| 3.9 | New account | On the onboarding page press the browser Back button; then open `/dashboard` | Login page: "You have been logged out. Please complete your onboarding the next time you sign in."; `/dashboard` asks to log in | Pass in headless Edge, 29 Dec (with and without authenticator, and the Log Out button) |
+| 3.10 | ST | My Profile, card "User Manual" under Contact Info: Open, then Download | The manual opens in a new tab; Download saves `Glosev HRMS User Manual.pdf`. No card when the file is not on the server | Open: pass in headless Edge, 29 Dec. Download: not tried |
 
 ## Module 4: Attendance
 
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
 | 4.1 | ST | Block location access, try to clock in (WFH) | Refused: "Location not detected: allow location access and try again to clock in." | Pass |
-| 4.2 | ST | Away from all three offices, clock in as Office | "Out of Office Range: You are …m away from Glosev Office (allowed radius: 50.0m)." The nearest office is named | Pass (simulated GPS position) |
+| 4.2 | ST | Away from all three offices, clock in as Office | "Out of Office Range: You are …m away from HQ Office (allowed radius: 150.0m)." The nearest office is named | Pass (simulated GPS position) |
 | 4.3 | ST | Inside the office, clock in as Office | Succeeds; `LATE` if after 09:15, else `PRESENT` | Pass (simulated GPS position). The address shows "Maps API Offline" (B98, B99) |
 | 4.4 | ST | Clock out (after an Office clock-in: at an office) | "Successfully clocked out. Total hours recorded." | Pass |
 | 4.5 | ST | "Request Correction" with time and reason | "Time correction request submitted for Superadmin review."; "Correction Pending" shown | Pass |
 | 4.6 | SV, AH, SA | SV: Team → Attendance shows "Awaiting Superadmin", no Approve button. AH: admin approvals show "Superadmin only". SA: approve it | Only SA can approve; record updated | Pass |
 | 4.7 | ST | "Export to PDF" and the map | PDF downloads; map loads | Pass after the fix of 22 Dec (B94): PDF downloads. Failed on 21 Dec: "PDF export library is still loading". The page has no map, only an address lookup (B98) |
-| 4.8 | ST | On a phone at PDN, then at Polisas: clock in as Office | Succeeds within 50 m (PDN) or 500 m (Polisas) | Not yet checked by you |
+| 4.8 | ST | On a phone at PDN, then at Polisas: clock in as Office | With the matching Office chosen, succeeds within 150 m (PDN) or 500 m (Polisas) | Not yet checked by you |
 | 4.9 | ST | After an Office clock-in, press Clock Out away from all three places, then inside one | Refused with "Out of Office Range…" naming the nearest place; then "Successfully clocked out" | Not yet checked by you |
+
+| 4.10 | ST | Attendance: choose Office, then PDN; press Clock In without a shift; then pick 8am, then 11am | "Choose your shift before clocking in." The "Shift:" line and the late remark follow the pick (08:15 or 11:15) | Pass in headless Edge, 29 Dec. Not yet checked by you |
+| 4.11 | ST | At PDN, choose HQ Office and clock in; then choose PDN with its shift | Refused naming HQ Office; then accepted. History shows "PDN, 8am" or "PDN, 11am" | Pass with simulated positions, 29 Dec. Not yet checked on a phone |
+| 4.12 | SV, SA | After row 4.11, open Team (Attendance) and Admin History | The record shows the office and shift | Pass in headless Edge, 29 Dec |
+
+| 4.13 | ST | On a phone, open Attendance and press Clock In Now at once, before the grey box shows an address. Then block location for the site and press it again | First: "Checking your location...", then clocked in. Blocked: "Location not detected: allow location access…" and nothing is saved | Pass in headless Edge with simulated positions, 29 Dec. Not yet checked on a phone |
 
 ## Module 5: Leave (balance rules are in module 19)
 
@@ -88,7 +97,7 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 5.5 | ST | Upload the slip | Status `PENDING_VERIFICATION`; the file opens | Pass |
 | 5.6 | ST | Edit a pending request | Saved; days recalculated | Pass |
 | 5.7 | ST | Cancel a pending request | "Leave request cancelled. Your leave balance has been updated." | Pass |
-| 5.8 | ST | On future approved leave, request cancellation | Status `PENDING_CANCELLATION` (nothing processes it: known issue B6) | Pass |
+| 5.8 | ST | On future approved leave, request cancellation | Status `PENDING_CANCELLATION`; the Superadmin sees it under Leave Cancellations (row 8.16) | Pass |
 | 5.9 | ST | Apply for a date that already has leave; also edit a request onto such a date | Refused: "…You cannot apply for leave on the same day twice." | Pass |
 | 5.10 | SA | Amend an approved leave onto a date the same employee already has leave on | Refused: "This employee already has a leave application for …" | Pass |
 
@@ -126,7 +135,7 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | # | Role | Steps | Expected | Result |
 | --- | --- | --- | --- | --- |
 | 8.1 | SV | Open `/approvals` | Only direct reports' pending leave, claims, activities | Pass |
-| 8.2 | SV | Approve one leave, reject another | Statuses change, applicant notified. (The reject message says "approved": known B41) | Pass. The reject message still says "approved" (B41) |
+| 8.2 | SV | Approve one leave, reject another | Statuses change, applicant notified. The reject message says "Leave request rejected successfully." (B41, fixed 29 Dec) | Pass. The message was fixed on 29 Dec and passed in headless Edge; not yet checked by you |
 | 8.3 | SV | "Approve Selected" on two rows | Both approved | Pass |
 | 8.4 | ST | Open `/approvals` | "Access denied. Supervisor or Management role required." | Pass |
 | 8.5 | AH | Admin approvals: approve a request of the CEO | Approved. A request from someone who has a supervisor is refused: "This is not a CEO application…" | Pass |
@@ -140,6 +149,8 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 8.10 | SV, CEO | SV applies for leave and tries to approve it; then the CEO approves it (SV reports to the CEO) | "You cannot approve or reject your own application."; the CEO's approval works | Pass |
 | 8.11 | CEO | Open `/approvals` | Direct reports' requests are listed and can be decided | Pass |
 | 8.14 | AH or SA | Amend an approved leave, then an approved claim, of ST | SV and ST each get an e-mail with the old and new values and the reason; SA and AH get their security log | Not yet checked by you |
+| 8.16 | ST, SA, AH | ST asks to cancel two future approved leaves. SA opens Audit & Amendments, tab Leave Cancellations: Approve one, Reject the other. Then AH opens Executive Approvals | The tab shows 2; each button asks first. The approved one shows "Cancelled" and its days are back in ST's balance; the rejected one stays Approved. ST gets a dashboard notice and an e-mail for each. AH has no Leave Cancellations tab | Pass in headless Edge on 29 Dec (temporary copy); e-mail delivery not checked. Not yet checked by you |
+| 8.17 | SA | A cancellation request whose leave has already ended: press Approve | "Leave #N has already ended, so it counts as taken. Its status is now Completed." The scheduled sweep does the same to undecided requests | Automated test only |
 
 ## Module 9: Finance payouts
 
@@ -182,6 +193,7 @@ Open the e-mailed link on this PC: it starts with `http://localhost:8000`, which
 | 11.7 | SV | Type "Leave" | Each bar split by colour: AL, EL, UL, MC (and Hajj); the table has a total per type | Not yet checked by you |
 | 11.8 | SV | Type "Attendance (Late)", then "Rank by: Total late days" | Late time and late days both shown; the order follows the choice | Not yet checked by you |
 | 11.9 | CEO | Team → Team Ranking | All staff, with their department | Not yet checked by you |
+| 11.R1 | CEO, HOD | Team, Team Ranking: Type Leave. As CEO pick a department, then All departments. As HOD look for the Department filter | Bars read "AL 16 (2)" (used, then days left in the year); the line under the name has no brackets; details read "16 days (2 left)". The CEO list narrows to the department; the HOD has no Department filter | Pass in headless Edge, 29 Dec. Not yet checked by you |
 
 ## Module 12: Admin console
 

@@ -43,6 +43,7 @@
             [$icon, $text, $class] = match ($s) {
                 'COMPLETED' => ['task_alt', 'Completed', 'bg-gray-100 text-gray-700 border border-gray-300'],
                 'PENDING_CANCELLATION' => ['undo', 'Cancellation Requested', 'bg-orange-50 text-orange-700 border border-orange-200'],
+                'CANCELLED' => ['event_busy', 'Cancelled', 'bg-slate-100 text-slate-600 border border-slate-300'], // new, 29 Dec 2026 (B6)
                 'AUTO_CONVERTED' => ['sync_alt', 'Auto Converted', 'bg-purple-50 text-purple-700 border border-purple-200'],
                 default => ['help', ucwords(strtolower(str_replace('_', ' ', $s))), 'bg-gray-100 text-gray-700 border border-gray-300'],
             };
@@ -69,6 +70,8 @@
         ['attendance', 'ATTENDANCE', $pendingAttendanceCount, 'Pending Requests', 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z'],
         ['claims', 'CLAIMS', $pendingClaimsCount, 'Pending Requests', 'M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z'],
         ['leaves', 'LEAVES', $pendingLeavesCount, 'Pending Requests', 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z'],
+        // New (29 Dec 2026, B6): only the Superadmin decides leave cancellations.
+        ...($isSuperadmin ? [['cancellations', 'LEAVE CANCELLATIONS', $pendingCancellationCount, 'Awaiting Decision', 'M6 18L18 6M8 7V3m8 4V3M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z']] : []),
         ['outstation', 'OUTSTATION', $pendingActivitiesCount, 'Pending Requests', 'M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0'],
         ['statutory', 'STATUTORY', $pendingStatutoryCount, 'Pending Requests', 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z'],
         ['banking', 'BANKING', $pendingBankCount, 'Pending Requests', 'M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10zm4 4v4m4-4v4m4-4v4'],
@@ -250,6 +253,8 @@
                                 $clockOut12 = $att->clock_out_time?->format('h:i A');
                                 $in24 = $att->clock_in_time?->format('H:i') ?? '—';
                                 $proposed24 = $att->proposed_clock_out?->format('H:i') ?? '—';
+                                $shiftStart = \App\Models\AttendanceLog::shiftStartOf($att->office_shift);
+                                $shiftEnd = \App\Models\AttendanceLog::shiftEndOf($att->office_shift);
                                 // B14 fix: a decision is stored as a closed request (no APPROVED / REJECTED value exists in the status column).
                                 $processed = ! $att->correction_requested && $att->status !== 'MISSED_PUNCH' && $att->last_amended_at !== null;
                                 $rejected = $processed && str_starts_with((string) $att->amendment_reason, \App\Services\AdminApprovalService::REJECTED_PREFIX);
@@ -262,12 +267,12 @@
                                 </td>
                                 <td class="px-4 py-3.5 font-medium text-gray-700">{{ $att->displayDate() }}</td>
                                 <td class="px-4 py-3.5 font-medium text-gray-900">
-                                    @if ($in12) {{ $in12 }} @else <span class="text-gray-400 italic">09:00 AM (Default)</span> @endif
+                                    @if ($in12) {{ $in12 }} @else <span class="text-gray-400 italic">{{ \Carbon\Carbon::createFromFormat('H:i', $shiftStart)->format('h:i A') }} (Default)</span> @endif
                                 </td>
                                 <td class="px-4 py-3.5 font-bold text-gray-900">
                                     @if ($out12) {{ $out12 }}
                                     @elseif ($clockOut12) {{ $clockOut12 }}
-                                    @else <span class="text-gray-400 italic">06:00 PM (Proposed)</span> @endif
+                                    @else <span class="text-gray-400 italic">{{ \Carbon\Carbon::createFromFormat('H:i', $shiftEnd)->format('h:i A') }} (Proposed)</span> @endif
                                 </td>
                                 <td class="px-4 py-3.5 text-gray-600 max-w-xs truncate" title="{{ $att->correction_reason }}">{{ $reason }}</td>
                                 <td class="px-4 py-3.5">
@@ -289,8 +294,8 @@
                                             <input type="hidden" name="action" value="approveAttendance" />
                                             <input type="hidden" name="attendance_log_id" value="{{ $att->id }}" />
                                             <input type="hidden" name="logId" value="{{ $att->id }}" />
-                                            <input type="hidden" name="requestedClockIn" value="{{ $in24 !== '—' ? $in24 : '09:00' }}" />
-                                            <input type="hidden" name="requestedClockOut" value="{{ $proposed24 !== '—' ? $proposed24 : '18:00' }}" />
+                                            <input type="hidden" name="requestedClockIn" value="{{ $in24 !== '—' ? $in24 : $shiftStart }}" />
+                                            <input type="hidden" name="requestedClockOut" value="{{ $proposed24 !== '—' ? $proposed24 : $shiftEnd }}" />
                                             <input type="hidden" name="currentCategory" value="attendance" />
                                             <button type="submit" onclick="return confirm({{ $js('Approve attendance amendment for '.$att->employee_name.'?') }});"
                                                     class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 transition-colors shadow-sm cursor-pointer">
@@ -510,6 +515,89 @@
             @endif
         </div>
     </div>
+
+    <!-- ═══ SECTION: LEAVE CANCELLATION REQUESTS (new, 29 Dec 2026, B6; Superadmin only) ═══ -->
+    @if ($isSuperadmin)
+    <div id="section-cancellations" class="category-section hidden mb-8">
+        <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+                <span class="material-symbols-outlined icon-filled text-primary text-[20px]">event_busy</span>
+                <h2 class="text-sm font-bold text-gray-900 uppercase tracking-wide">Leave Cancellation Requests ({{ $cancellationRequests->count() }})</h2>
+            </div>
+        </div>
+        <p class="text-xs text-gray-500 mb-3">Staff asked to cancel these approved leaves. Approve to cancel the leave and give its days back; Reject to keep it approved. A leave that ends before a decision counts as taken and becomes Completed. The status filter above does not apply to this list.</p>
+        <div class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
+            @if ($cancellationRequests->isEmpty())
+                <div class="py-12 text-center">
+                    <div class="w-12 h-12 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3"><span class="material-symbols-outlined text-2xl">event_available</span></div>
+                    <p class="text-sm font-bold text-gray-900">No cancellation requests waiting</p>
+                    <p class="text-xs text-gray-400 mt-1">Requests appear here when staff ask to cancel an approved leave.</p>
+                </div>
+            @else
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left whitespace-nowrap">
+                        <thead class="bg-gray-50 border-b border-gray-200">
+                            <tr>
+                                <th class="adm-th !pr-3">Applicant</th>
+                                <th class="adm-th !px-3">Leave Type</th>
+                                <th class="adm-th !px-3">Dates</th>
+                                <th class="adm-th !px-3 !text-right">Days</th>
+                                <th class="adm-th !pl-3 w-px">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100">
+                            @foreach ($cancellationRequests as $lr)
+                            @php $who = $lr->employee_name ?? 'Employee'; @endphp
+                            <tr class="hover:bg-gray-50 transition-colors" data-cancellation="{{ $lr->id }}">
+                                <td class="pl-5 pr-3 py-3 align-middle whitespace-normal min-w-[10rem]">
+                                    <p class="text-sm font-semibold text-gray-900">{{ $who }}</p>
+                                    <p class="text-xs text-gray-500">{{ $lr->department_name ?? 'General' }}</p>
+                                </td>
+                                <td class="px-3 py-3 align-middle whitespace-normal min-w-[8rem]">
+                                    <p class="text-sm font-medium text-gray-900">{{ $lr->typeLabel() }}</p>
+                                    <p class="text-xs text-gray-500">#{{ $lr->id }}</p>
+                                </td>
+                                <td class="px-3 py-3 align-middle text-sm text-gray-700">{{ $day($lr->start_date) }} &rarr; {{ $day($lr->end_date) }}</td>
+                                <td class="px-3 py-3 align-middle text-sm font-semibold text-gray-900 text-right tabular-nums">{{ (int) $lr->total_days }}</td>
+                                <td class="pl-3 pr-5 py-3 align-middle">
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="act-slot act-w-view-hr">
+                                            <button type="button" class="{{ $viewClass }}"
+                                                data-emp="{{ $who }}"
+                                                data-job="{{ $lr->department_name ?? 'General' }}"
+                                                data-dates="{{ $day($lr->start_date) }} to {{ $day($lr->end_date) }}"
+                                                data-amount="{{ (int) $lr->total_days }} Days"
+                                                data-remarks="{{ $lr->remarks ?? '' }}"
+                                                data-file="{{ $lr->mc_slip_url ?? '' }}"
+                                                onclick="openDetailsModal(this)">
+                                                <span class="material-symbols-outlined text-[14px]">visibility</span>
+                                                View Details
+                                            </button>
+                                        </span>
+                                        @foreach ([['approveCancellation', 'Approve', 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100', 'check_circle', 'Approve the cancellation of leave #'.$lr->id.' for '.$who.'? The leave becomes Cancelled and its days go back to the balance.'], ['rejectCancellation', 'Reject', 'bg-red-50 text-primary border border-red-200 hover:bg-red-100', 'cancel', 'Reject the cancellation request for leave #'.$lr->id.'? The leave stays approved.']] as [$act, $word, $cls, $ico, $ask])
+                                        <form method="POST" action="{{ $postUrl }}" style="margin:0; display:inline">
+                                            @csrf
+                                            <input type="hidden" name="action" value="{{ $act }}" />
+                                            <input type="hidden" name="requestId" value="{{ $lr->id }}" />
+                                            <input type="hidden" name="currentCategory" value="cancellations" />
+                                            <button type="submit" onclick="return confirm({{ $js($ask) }});"
+                                                    class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold {{ $cls }} transition-colors cursor-pointer">
+                                                <span class="material-symbols-outlined icon-filled text-[13px]">{{ $ico }}</span>
+                                                {{ $word }}
+                                            </button>
+                                        </form>
+                                        @endforeach
+                                    </div>
+                                </td>
+                            </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
+        </div>
+    </div>
+    @endif
 
     <!-- ═══ SECTION: OUTSTATION TRIPS / ACTIVITIES ═══ -->
     <div id="section-outstation" class="category-section hidden mb-8">
@@ -1125,7 +1213,7 @@
             a.href = {{ \Illuminate\Support\Js::from(route('admin.approvals.index')) }} + '?category=' + encodeURIComponent(cat) + '&status=' + encodeURIComponent(a.dataset.statusLink);
         });
 
-        ['attendance', 'claims', 'leaves', 'outstation', 'statutory', 'banking', 'transfers'].forEach(function(t) {
+        ['attendance', 'claims', 'leaves', 'cancellations', 'outstation', 'statutory', 'banking', 'transfers'].forEach(function(t) {
             const btn = document.getElementById('tab-' + t);
             if (!btn) return;
             const title = btn.querySelector('.tab-title');

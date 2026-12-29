@@ -497,7 +497,7 @@ class AiInsightService
             .$persona."\n"
             ."WHAT YOU RECEIVE (all anonymised; free text is shortened and personal details are replaced with [name], [phone] and so on):\n"
             ."- reviewWindow: the dates covered. Leave and activity records may also include planned items up to plannedItemsUpTo.\n"
-            .'- attendanceSummary and attendanceRecords: one record per day. LATE means clock-in after '.M::LATE_AFTER.'. '
+            .'- attendanceSummary and attendanceRecords: one record per day. LATE means clock-in more than 15 minutes after the shift start (after 09:15 for HQ Office, WFH and Outstation; 08:15 or 11:15 at PDN; 08:15 at Polisas). '
             ."A missed punch is a MISSED_PUNCH status or a past day with no clock-out. A long day is 11h or more, or a clock-out after 20:30.\n"
             .'- leaveRecords: type, dates and status. Reasons are shortened, and absent for MC, HL and Hajj leave. '
             ."AutoConvertedFromMC=true means an MC was converted to AL/UL because no certificate was uploaded within 48 hours.\n"

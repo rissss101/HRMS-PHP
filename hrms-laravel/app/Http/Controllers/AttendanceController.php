@@ -70,6 +70,7 @@ class AttendanceController extends Controller
                 'logoBase64' => PdfExport::logoBase64(),
             ],
             'googleMapsApiKey' => (string) config('services.google.maps_key'),
+            'offices' => $this->attendance->offices(),
         ]);
     }
 
@@ -98,13 +99,23 @@ class AttendanceController extends Controller
                 : 'Location not detected: allow location access and try again to clock in.');
         }
 
-        // WFH and Outstation skip the distance check.
-        if ($office && ($outOfRange = $this->attendance->outOfOfficeRange((float) $lat, (float) $lng)) !== null) {
-            return $this->error($outOfRange);
+        // WFH and Outstation skip the distance check and keep the 09:00 start.
+        $officeShift = null;
+        if ($office) {
+            // New on request (29 Dec 2026): the staff member chooses the office, and at PDN the shift.
+            $keep = $request->only('workMode', 'office', 'shiftStart', 'remarks');
+            $officeShift = $this->attendance->officeShift($this->param($request, 'office'), $this->param($request, 'shiftStart'));
+
+            if ($officeShift === null) {
+                return $this->error('Choose your office, and your shift at PDN, before clocking in.')->withInput($keep);
+            }
+            if (($outOfRange = $this->attendance->outOfOfficeRange((float) $lat, (float) $lng, $officeShift)) !== null) {
+                return $this->error($outOfRange)->withInput($keep);
+            }
         }
 
         $user = $this->staff();
-        $saved = $user && $this->attendance->clockIn($user->id, $workMode, $location, $lat, $lng, $this->param($request, 'remarks'));
+        $saved = $user && $this->attendance->clockIn($user->id, $workMode, $location, $lat, $lng, $this->param($request, 'remarks'), $officeShift);
 
         return $saved
             ? $this->success('Successfully clocked in for today.')

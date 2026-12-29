@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Middleware\EnsureAdmin;
+use App\Http\Middleware\EnsureOnboarded;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias(['admin' => EnsureAdmin::class]);
+        // New rule (2026-12-29): staff who have not finished onboarding see only the onboarding page.
+        $middleware->web(append: [EnsureOnboarded::class]);
         $middleware->redirectGuestsTo(function (Request $request) {
             if ($request->is('admin/*')) {
                 return route('admin.login');

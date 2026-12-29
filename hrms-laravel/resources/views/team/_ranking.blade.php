@@ -42,6 +42,16 @@
             <label class="flex flex-col gap-1 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Period
                 <select id="rankingPeriod" class="{{ $select }} normal-case tracking-normal"></select>
             </label>
+            @if ($rankingDepartments !== [])
+            <label class="flex flex-col gap-1 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Department
+                <select id="rankingDepartment" class="{{ $select }} normal-case tracking-normal">
+                    <option value="">All departments</option>
+                    @foreach ($rankingDepartments as $name)
+                        <option value="{{ $name }}">{{ $name }}</option>
+                    @endforeach
+                </select>
+            </label>
+            @endif
             <label id="rankingByField" class="hidden flex flex-col gap-1 text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Rank by
                 <select id="rankingBy" class="{{ $select }} normal-case tracking-normal">
                     <option value="TIME">Total late time</option>

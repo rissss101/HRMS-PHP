@@ -10,10 +10,10 @@ As of 21 December 2026, Laravel HRMS. IDs match `MIGRATION_PLAN.md`. Fixed items
 
 | Wave | What | Items | Needs your decision |
 | --- | --- | --- | --- |
-| 0 | Safe fixes: messages, display, error text, package updates | 16 | No |
+| 0 | Safe fixes: messages, display, error text, package updates | 16 (B41 fixed 29 Dec) | No |
 | 1 | Access and permission risks | **Done** (4 fixed, 2 accepted) | |
 | 2 | Money and leave accuracy | **Done** (12 fixed) | |
-| 3 | Missing or broken features | 11 | Some |
+| 3 | Missing or broken features | 11 (B6 fixed 29 Dec) | Some |
 | 4 | Reporting, speed and minor | 22 | Some |
 
 **Fixed on 16 December 2026 at your request** (removed from the tables below): P1 payouts are Finance department only; P3 and B9, B16, B46 only the applicant's own supervisor decides, nobody approves their own application, CEO-level applications go to HR; P4 attendance corrections are Superadmin only; N1 no internal error text; N2 payouts are recorded under the Finance staff member. Details: `MIGRATION_PLAN.md`, "Rules changed on 16 December 2026".
@@ -24,16 +24,15 @@ Recommended order: 0 (quick), then 3 and 4. Each fix gets an automated test, is 
 
 ## Most critical bugs for real users
 
-What is still open and most likely to hurt staff who use the system daily, ranked by impact. The earlier ranks 1 to 8, 11 and 12 were closed on 21 December 2026; B93 and B96 on 22 December 2026.
+What is still open and most likely to hurt staff who use the system daily, ranked by impact. The earlier ranks 1 to 8, 11 and 12 were closed on 21 December 2026; B93 and B96 on 22 December 2026; B6 on 29 December 2026.
 
 | Rank | ID | Impact on real users | Why it is critical | Wave |
 | --- | --- | --- | --- | --- |
 | 1 | B98 | Mileage claims cannot be made on the live site until its address is added to the Google Maps key | The distance cannot be typed | New |
 | 2 | B92 | Outdated Symfony and Guzzle packages have known security holes; one lets a crafted upload point at any file on the server | This app takes uploads from every employee | 0 |
-| 3 | B6 | Leave cancellation requests have no screen | They stay `PENDING_CANCELLATION` and keep using leave balance forever | 3 |
-| 4 | B3 | A password-reset flag sends users to a missing page; no "forgot password" | Locked-out users cannot get back in without developer help | 3 |
+| 3 | B3 | A password-reset flag sends users to a missing page; no "forgot password" | Locked-out users cannot get back in without developer help | 3 |
 
-**Before go-live, at minimum:** all four, and the data change under "Answer to 1" on the live database.
+**Before go-live, at minimum:** all three, and the data change under "Answer to 1" on the live database.
 
 ## Found in the browser run of 21 December 2026
 
@@ -56,6 +55,8 @@ Details: `BROWSER_TEST_CHECKLIST.md`. *Origin*: **Conversion** = our Laravel ver
 | B104 | Low | On Finance Payouts the dark background behind a pop-up leaves a strip of 24 pixels free at the top | Java | Take the pop-ups out of the page's line spacing | No | S |
 | B106 | Low | **Fixed 28 Dec.** On Audit & Amendments the Superadmin sees the claims, leaves and trips of all staff, but the page calls them "CEO ..." and shows "Chief Executive Officer" under every name | Java | Show the department under the name and leave "CEO" out of the titles for the Superadmin | No | S |
 | B107 | Low | **Fixed 28 Dec.** On the approvals page an `INCOMPLETE` cash advance (receipt overdue) shows as "Pending" and has no Approve or Reject button, so it looks as if a button is missing | Java | Show "Incomplete" in its own colour | No | S |
+| B110 | High | **Fixed 29 Dec (logic change). Found at PDN the same day.** Office clock-in refused with "Out of Office Range: GPS coordinates are required for Work from Office punch-in." The phone sent no position, so the distance was never checked. The page asks for the position once, when it opens (10-second limit), and "Clock In Now" sends the form at once without waiting for it. Reproduced in Edge with simulated positions: pressed while the box still says "Fetching location...", location blocked, or no GPS fix. After the error the page reads the position again, so the address shows under the red message and the position looks fine; pressing again then works. The three office areas themselves work | Java | "Clock In Now" (and Enter in the remark box) reads the position first and sends only when it has it; otherwise the page says why and nothing is sent. 20-second limit, a position of the last 30 seconds is reused | Yes, approved | S |
+| B109 | High | **Fixed 29 Dec.** A new user can skip onboarding: Back on the onboarding page reaches the dashboard, and Attendance, Activity and Payroll open without the form. Only Leave, Claim and Profile checked it | Java | Every page except onboarding sends them back; Back signs them out | Yes, approved | S |
 | B108 | Medium | **Fixed 28 Dec.** On the approvals page a leave that is `COMPLETED` (approved and taken) has the badge "Rejected"; so do `PENDING_CANCELLATION` and other statuses the badge does not know. It shows under All Records, so mostly for the Superadmin (135 of 158 leaves in `hrms_db_laravel`) | Java | Show the real status | No | S |
 
 ## Wave 1: access and permission risks (done)
@@ -175,7 +176,7 @@ In the code, one class would answer "is this person CEO, HOD, HR or Finance?", a
 
 | ID | Bug | Fix plan | Decide? | Size |
 | --- | --- | --- | --- | --- |
-| B6 | Leave cancellation requests have no screen; they stay `PENDING_CANCELLATION` and still use balance | Add an approve/reject list on the approvals page | Yes (who approves) | L |
+| B6 | **Fixed 29 Dec.** Leave cancellation requests have no screen; they stay `PENDING_CANCELLATION` and still use balance. **Traced 29 Dec:** nobody is told of the request; no page lists it with a button (Executive Approvals only shows the badge); the nightly sweep skips it, so it stays after the dates pass; the staff member cannot withdraw it; and it counts as leave taken for the balance and Team ranking while the calendar, Team, Attendance and Performance treat the person as at work. 1 such leave in `hrms_db_laravel` (26–28 Dec 2026, already past) | Done: a Superadmin tab "Leave Cancellations" on Audit & Amendments. Approve makes the leave `CANCELLED` (new status) and gives the days back; Reject keeps it approved; a leave already ended becomes `COMPLETED`. See `MIGRATION_PLAN.md` | Yes, answered: the Superadmin | L |
 | B17 | Past approved leave cannot be amended; a late MC check expires it | Allow amending `COMPLETED` leave; keep MC verification open | Yes | M |
 | B3 | A password-reset flag sends the user to a page that does not exist; no "forgot password" | Build reset by e-mail link | Yes | L |
 | B36 | Claims page shows only the 10 newest | Add page links | No | S |
@@ -192,7 +193,7 @@ In the code, one class would answer "is this person CEO, HOD, HR or Finance?", a
 | ID | Bug | Fix plan | Size |
 | --- | --- | --- | --- |
 | B92 | `composer audit` reports known security holes in Guzzle and Symfony (http-foundation, mime, mailer, routing, error-handler) | Update those packages, run all tests | S |
-| B41 | After rejecting, the page says "approved successfully" | Compare the right action word | S |
+| B41 | **Fixed 29 Dec.** After rejecting, the page says "approved successfully". **Traced 29 Dec:** only the message is wrong, the request is rejected. The Reject button sends `Reject`, the page compares with `rejected` (`ApprovalController::index`, Java `supervisor_approvals.jsp` line 51). Approval Hub only, single leave, claim and activity rejections; Executive Approvals words it correctly | Compare the right action word | S |
 | B42, B33, B50 | Decided activities show as "amended by admin", with a wrong or empty name | Record amendments only for real amendments; read the name from the admin table | M |
 | B44, B85 | Half days are shown as whole or zero days | Show one decimal | S |
 | B49 | "Round Trip" never shows on CEO claims | Load the trip type | S |

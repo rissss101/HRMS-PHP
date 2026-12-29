@@ -791,6 +791,16 @@ RIGHT PANEL — SPA Auth Forms
         src="{{ asset('assets/js/auth.js') }}"></script>
 
         <script>
+            // New (2026-12-29): a copy kept by the browser (Back button) is fetched again, so the server can sign out
+            // a user who left the onboarding page this way (EnsureOnboarded).
+            window.addEventListener('pageshow', function (event) {
+                if (event.persisted) {
+                    location.reload();
+                }
+            });
+        </script>
+
+        <script>
                                         /**
                                          * onRoleChange — Called when the Account Type dropdown changes.
                                          *

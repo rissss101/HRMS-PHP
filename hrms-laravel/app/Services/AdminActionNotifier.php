@@ -208,6 +208,24 @@ class AdminActionNotifier
         });
     }
 
+    /** New (29 Dec 2026, B6): the Superadmin decided a request to cancel an approved leave. */
+    public function leaveCancellationDecided(int $leaveId, bool $approved): void
+    {
+        $this->safely(function () use ($leaveId, $approved) {
+            $row = DB::selectOne('SELECT u.full_name, u.email, t.leave_type, t.start_date, t.end_date FROM leave_requests t JOIN users u ON u.id = t.user_id WHERE t.id = ?', [$leaveId]);
+            $decision = $approved ? 'Approved' : 'Rejected';
+
+            $this->done("Leave Cancellation $decision", self::name($row), 'A request to cancel an approved leave was '.strtolower($decision).' in the admin portal.', [
+                'Staff' => self::name($row),
+                'Reference' => '#'.$leaveId,
+                'Leave Type' => AmendmentNotifier::leaveType($row?->leave_type),
+                'Dates' => self::date($row?->start_date).' to '.self::date($row?->end_date),
+                'Decision' => $decision,
+                'Leave Status Now' => $approved ? 'Cancelled, days back in the balance' : 'Approved',
+            ]);
+        });
+    }
+
     /** A staff member asked for new bank or statutory details and an admin decided. The numbers stay out of the e-mail. */
     public function detailsRequestDecided(bool $bank, int $requestId, bool $approved, ?string $remarks): void
     {

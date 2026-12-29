@@ -51,7 +51,8 @@ class LeaveSweepService
 
     private function completePastLeaves(): void
     {
-        DB::update("UPDATE leave_requests SET status = 'COMPLETED' WHERE status = 'APPROVED' AND end_date < CURRENT_DATE()");
+        // New (29 Dec 2026, B6): a cancellation nobody decided before the leave ended counts as leave taken, like any finished leave.
+        DB::update("UPDATE leave_requests SET status = 'COMPLETED' WHERE status IN ('APPROVED', 'PENDING_CANCELLATION') AND end_date < CURRENT_DATE()");
     }
 
     private function remindMissingSlips(): void

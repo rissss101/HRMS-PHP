@@ -122,8 +122,12 @@ class ApprovalModuleTest extends LocalDatabaseTestCase
         $this->assertSame(0.0, (float) DB::table('leave_balances')->where('user_id', $user->id)->sum('total_used'));
         $this->assertSame('Leave Request Rejected', DB::table('notifications')->where('user_id', $user->id)->where('type', 'LEAVE_REJECTED')->value('title'));
 
-        // B41: the form sends "Reject", Java only recognises "rejected", so the page says "approved"
-        $this->actingAs($boss)->get(route('approvals.index', ['success' => 'true', 'type' => 'leave', 'action' => 'Reject']))
+        // B41, fixed 29 Dec 2026: the form sends "Reject" and the page now says "rejected" (Java said "approved")
+        foreach (['leave' => 'Leave', 'claim' => 'Claim', 'activity' => 'Activity'] as $type => $label) {
+            $this->actingAs($boss)->get(route('approvals.index', ['success' => 'true', 'type' => $type, 'action' => 'Reject']))
+                ->assertSee("$label request rejected successfully.")->assertDontSee('approved successfully');
+        }
+        $this->actingAs($boss)->get(route('approvals.index', ['success' => 'true', 'type' => 'leave', 'action' => 'Approve']))
             ->assertSee('Leave request approved successfully.');
     }
 

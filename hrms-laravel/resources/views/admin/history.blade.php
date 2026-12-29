@@ -159,6 +159,7 @@
                         <option value="PRESENT">Present</option>
                         <option value="LATE">Late</option>
                         <option value="EXPIRED">Expired</option>
+                        <option value="CANCELLED">Cancelled</option>
                     </select>
                 </div>
 
@@ -246,7 +247,7 @@
                                         <td class="py-3 px-4 max-w-xs truncate" title="{{ $lr->remarks }}">{{ $lr->remarks ?: '—' }}</td>
                                         <td class="py-3 px-4 text-center whitespace-nowrap">
                                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border
-                                                {{ match ($lr->status) { 'APPROVED' => 'bg-green-50 text-green-700 border-green-200', 'COMPLETED' => 'bg-gray-100 text-gray-800 border-gray-300', 'REJECTED' => 'bg-red-50 text-red-700 border-red-200', 'EXPIRED' => 'bg-gray-100 text-gray-600 border-gray-200', default => 'bg-amber-50 text-amber-700 border-amber-200' } }}">
+                                                {{ match ($lr->status) { 'APPROVED' => 'bg-green-50 text-green-700 border-green-200', 'COMPLETED' => 'bg-gray-100 text-gray-800 border-gray-300', 'REJECTED' => 'bg-red-50 text-red-700 border-red-200', 'EXPIRED', 'CANCELLED' => 'bg-gray-100 text-gray-600 border-gray-200', default => 'bg-amber-50 text-amber-700 border-amber-200' } }}">
                                                 {{ $lr->status }}
                                             </span>
                                         </td>
@@ -434,6 +435,7 @@
                                             <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-200">
                                                 {{ $att->mode() }}
                                             </span>
+                                            @if ($att->shiftLabel())<div class="text-[11px] font-semibold text-gray-500 mt-0.5">{{ $att->shiftLabel() }}</div>@endif
                                         </td>
                                         <td class="py-3 px-4 whitespace-nowrap">{{ $att->clockInText() }}</td>
                                         <td class="py-3 px-4 whitespace-nowrap">{{ $att->clockOutText() }}</td>

@@ -116,7 +116,7 @@ class LeaveModuleTest extends LocalDatabaseTestCase
         $this->assertSame('Hajj Leave must be between 30 and 45 calendar days. You requested 5 days.', session('error'));
         $this->apply($user, 'HL', $this->day(0), $this->day(34))
             ->assertSessionHas('error', 'Your hire date is not recorded. Please contact HR.');
-        $recent = $this->staff(['hire_date' => today()->subMonths(10)->format('Y-m-d')]);
+        $recent = $this->staff(['hire_date' => today()->subMonthsNoOverflow(10)->format('Y-m-d')]);
         $this->apply($recent, 'HL', $this->day(0), $this->day(34));
         $this->assertStringContainsString('Your tenure is 10 month(s). You will be eligible in approximately 26 more', session('error'));
 

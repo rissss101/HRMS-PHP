@@ -341,6 +341,12 @@
                                             Completed
                                         </span>
                                     
+                                    @elseif ($st === 'CANCELLED') {{-- new, 29 Dec 2026 (B6): cancellation approved by the Superadmin --}}
+                                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-300">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                                            Cancelled
+                                        </span>
+                                    
                                     @elseif ($st === 'EXPIRED')
                                         <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border bg-slate-100 text-slate-600 border-slate-300">
                                             <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>

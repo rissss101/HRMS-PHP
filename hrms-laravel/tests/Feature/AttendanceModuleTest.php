@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\AttendanceLog;
 use App\Models\User;
+use App\Services\AttendanceService;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Tests\LocalDatabaseTestCase;
@@ -60,26 +62,26 @@ class AttendanceModuleTest extends LocalDatabaseTestCase
         $this->assertSame(['OFFICE', 'Office', 'traffic'], [$row->work_mode, $row->location_name, $row->remarks]);
     }
 
-    public function test_office_radius_is_50_metres_around_the_office(): void
+    public function test_office_radius_is_150_metres_around_the_office(): void
     {
         $user = $this->staff();
         $north = fn (string $lat) => $this->actingAs($user)->post('/attendance/clock-in',
             ['workMode' => 'OFFICE', 'lat' => $lat, 'lng' => '101.66569647961381']);
 
-        $north('3.1111202')->assertSessionHas('error',
-            'Out of Office Range: You are 55.0m away from Glosev Office (allowed radius: 50.0m).');
+        $north('3.1120195')->assertSessionHas('error',
+            'Out of Office Range: You are 155.0m away from HQ Office (allowed radius: 150.0m).');
         $this->assertNull($this->log($user));
-        $north('3.1110303')->assertSessionHas('success'); // 45 m
+        $north('3.1119296')->assertSessionHas('success'); // 145 m
     }
 
     /** Points due north of the centre, just inside and just outside the radius (1 degree of latitude = 111,195 m). */
     public function test_office_clock_in_is_accepted_in_any_of_the_three_areas(): void
     {
-        foreach ([['Glosev Office', 3.1106256053309664, '101.66569647961381', 50], ['PDN', 3.173301594976001, '101.70638065263081', 50],
-            ['Polisas', 3.862073, '103.316798', 500]] as [$name, $lat, $lng, $radius]) {
+        foreach ([['HQ', 'HQ Office', 3.1106256053309664, '101.66569647961381', 150], ['PDN', 'PDN', 3.173301594976001, '101.70638065263081', 150],
+            ['Polisas', 'Polisas', 3.862073, '103.316798', 500]] as [$office, $name, $lat, $lng, $radius]) {
             $user = $this->staff();
             $at = fn (int $metres) => $this->actingAs($user)->post('/attendance/clock-in',
-                ['workMode' => 'OFFICE', 'lat' => (string) ($lat + $metres / 111195), 'lng' => $lng]);
+                ['workMode' => 'OFFICE', 'office' => $office, 'shiftStart' => '08:00', 'lat' => (string) ($lat + $metres / 111195), 'lng' => $lng]);
 
             $at($radius + 5)->assertSessionHas('error',
                 'Out of Office Range: You are '.($radius + 5).".0m away from $name (allowed radius: $radius.0m).");
@@ -98,8 +100,8 @@ class AttendanceModuleTest extends LocalDatabaseTestCase
         $out(['remarks' => 'clinic'])->assertSessionHas('error', 'Location not detected: allow location access and try again to clock out.');
         $out(['lat' => 'abc', 'lng' => '101.6656965'])->assertSessionHas('error', 'Location not detected: allow location access and try again to clock out.');
         $out(['lat' => '1e999', 'lng' => '1e999'])->assertSessionHas('error');
-        $out(['lat' => '3.1111202', 'lng' => '101.66569647961381', 'remarks' => 'clinic'])->assertSessionHas('error',
-            'Out of Office Range: You are 55.0m away from Glosev Office (allowed radius: 50.0m).');
+        $out(['lat' => '3.1120195', 'lng' => '101.66569647961381', 'remarks' => 'clinic'])->assertSessionHas('error',
+            'Out of Office Range: You are 155.0m away from HQ Office (allowed radius: 150.0m).');
         $this->assertNull($this->log($user)->clock_out_time);
         $this->actingAs($user)->get('/attendance')->assertOk()->assertSee('value="clinic"', false) // the typed reason is kept
             ->assertSee('id="clockOutLat"', false)->assertSee('you can only clock out at an office location');
@@ -227,6 +229,92 @@ class AttendanceModuleTest extends LocalDatabaseTestCase
     {
         $this->actingAs($this->admin(), 'admin')->post('/attendance/clock-in', self::OFFICE + ['workMode' => 'WFH'])
             ->assertSessionHas('error', 'Failed to clock in. Please try again.');
+    }
+
+    /* New requirement (29 Dec 2026): each office has its own hours, PDN two shifts chosen by the staff member. */
+
+    private const PDN = ['lat' => '3.1733016', 'lng' => '101.7063807'];
+
+    public function test_lateness_follows_the_shift_of_the_office(): void
+    {
+        $service = app(AttendanceService::class);
+        foreach ([[null, '09:15'], ['HQ 09:00', '09:15'], ['PDN 08:00', '08:15'], ['PDN 11:00', '11:15'], ['Polisas 08:00', '08:15']] as [$shift, $limit]) {
+            $at = Carbon::parse('2031-03-03 '.$limit.':00');
+            $this->assertSame(['PRESENT', 'LATE'], [$service->statusFor($at, $shift), $service->statusFor($at->copy()->addSecond(), $shift)], (string) $shift);
+        }
+    }
+
+    public function test_clock_in_stores_the_chosen_shift_and_judges_by_it(): void
+    {
+        $this->travelTo(today()->setTime(8, 20));
+
+        foreach ([['HQ', null, self::OFFICE, 'HQ 09:00', 'PRESENT'], ['PDN', '08:00', self::PDN, 'PDN 08:00', 'LATE'],
+            ['PDN', '11:00', self::PDN, 'PDN 11:00', 'PRESENT'], ['Polisas', '11:00', ['lat' => '3.862073', 'lng' => '103.316798'], 'Polisas 08:00', 'LATE']] as [$office, $start, $at, $stored, $status]) {
+            $user = $this->staff();
+            $this->actingAs($user)->post('/attendance/clock-in', $at + ['workMode' => 'OFFICE', 'office' => $office, 'shiftStart' => $start])
+                ->assertSessionHas('success');
+            $this->assertSame([$stored, $status], [$this->log($user)->office_shift, $this->log($user)->status], $stored);
+        }
+
+        // WFH and Outstation stay at 09:00 whatever the form carries.
+        $user = $this->staff();
+        $this->actingAs($user)->post('/attendance/clock-in', self::PDN + ['workMode' => 'WFH', 'office' => 'PDN', 'shiftStart' => '08:00'])->assertSessionHas('success');
+        $this->assertSame([null, 'PRESENT'], [$this->log($user)->office_shift, $this->log($user)->status]);
+    }
+
+    public function test_the_office_and_shift_are_checked_and_cannot_be_changed_later(): void
+    {
+        $user = $this->staff();
+        $in = fn (array $data) => $this->actingAs($user)->post('/attendance/clock-in', $data + ['workMode' => 'OFFICE']);
+        $choose = 'Choose your office, and your shift at PDN, before clocking in.';
+
+        $in(self::PDN + ['office' => 'PDN'])->assertSessionHas('error', $choose);
+        $in(self::PDN + ['office' => 'PDN', 'shiftStart' => '10:00'])->assertSessionHas('error', $choose);
+        $in(self::PDN + ['office' => 'Elsewhere'])->assertSessionHas('error', $choose);
+        // The phone has to be at the chosen office: PDN's position does not do for HQ, nor HQ's for PDN.
+        $in(self::PDN + ['office' => 'HQ'])->assertSessionHas('error');
+        $this->assertStringContainsString('away from HQ Office', session('error'));
+        $in(self::OFFICE + ['office' => 'PDN', 'shiftStart' => '11:00'])->assertSessionHas('error');
+        $this->assertStringContainsString('away from PDN', session('error'));
+        $this->assertNull($this->log($user));
+        $this->assertSame('PDN', session()->getOldInput('office')); // the choice stays on the page
+
+        $in(self::PDN + ['office' => 'PDN', 'shiftStart' => '08:00'])->assertSessionHas('success');
+        $in(self::PDN + ['office' => 'PDN', 'shiftStart' => '11:00'])->assertSessionHas('success');
+        $this->assertSame('PDN 08:00', $this->log($user)->office_shift);
+    }
+
+    public function test_late_minutes_and_corrections_follow_the_shift(): void
+    {
+        $user = $this->staff();
+        $row = fn (int $daysAgo, string $time, ?string $shift, string $status = 'LATE') => $this->pastLog($user, [
+            'attendance_date' => today()->startOfYear()->addDays($daysAgo)->toDateString(), 'office_shift' => $shift, 'status' => $status,
+            'clock_in_time' => today()->startOfYear()->addDays($daysAgo)->toDateString().' '.$time,
+        ]);
+        $early = $row(1, '08:30:00', 'PDN 08:00');   // 30 minutes late
+        $evening = $row(2, '11:05:00', 'PDN 11:00'); // within the grace time
+        $row(3, '09:20:00', null);                   // 20 minutes late
+        $row(4, '08:40:00', 'HQ 09:00');             // early
+
+        $this->assertSame(['days' => 2, 'minutes' => 50], app(AttendanceService::class)->lateThisYear($user->id));
+
+        // An approved correction judges the clock-in by that day's shift.
+        DB::table('attendance_logs')->whereIn('id', [$early, $evening])->update(['status' => 'MISSED_PUNCH', 'proposed_clock_out' => today()->startOfYear()->addDays(1)->toDateString().' 17:00:00']);
+        app(AttendanceService::class)->approveCorrection($early);
+        app(AttendanceService::class)->approveCorrection($evening);
+        $this->assertSame(['LATE', 'PRESENT'], [DB::table('attendance_logs')->find($early)->status, DB::table('attendance_logs')->find($evening)->status]);
+    }
+
+    public function test_the_page_offers_the_offices_and_shows_the_shift(): void
+    {
+        $user = $this->staff();
+        $this->actingAs($user)->get('/attendance')->assertOk()
+            ->assertSee('id="officeSelect"', false)->assertSee('HQ Office')->assertSee('8am – 5pm')->assertSee('11am – 8pm');
+
+        $this->travelTo(today()->setTime(12, 0));
+        $this->pastLog($user, ['attendance_date' => today()->toDateString(), 'clock_in_time' => today()->toDateString().' 11:00:00', 'office_shift' => 'PDN 11:00']);
+        $this->actingAs($user)->get('/attendance')->assertOk()
+            ->assertSee('(Shift: 11:00 AM – 08:00 PM)')->assertSee('Early Departure Reason (Before 08:00 PM)')->assertSee('PDN, 11am');
     }
 
     public function test_monthly_figures(): void

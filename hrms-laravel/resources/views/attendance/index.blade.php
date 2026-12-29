@@ -5,8 +5,20 @@
     $isClockedIn = $todayLog?->clock_in_time !== null;
     $isClockedOut = $todayLog?->clock_out_time !== null;
     $clockInEpochMillis = $isClockedIn ? $todayLog->clock_in_time->getTimestamp() * 1000 : 0;
-    $isPastGrace = now()->format('H:i:s') > '09:15:00';
-    $isBeforeShiftEnd = now()->format('H:i:s') < '18:00:00';
+    // New on request (29 December 2026): each office has its own hours. What the form shows at first (kept after a refusal).
+    $formMode = old('workMode', $approvedActivityToday === null ? 'OFFICE' : 'OUTSTATION');
+    $formOffice = isset($offices[old('office', 'HQ')]) ? old('office', 'HQ') : 'HQ';
+    $formStarts = $offices[$formOffice]['starts'];
+    $formStart = $formMode !== 'OFFICE' ? '09:00' : (count($formStarts) === 1 ? $formStarts[0] : (in_array(old('shiftStart'), $formStarts, true) ? old('shiftStart') : null));
+
+    // The shift of today's record once clocked in, otherwise the one of the form.
+    $shiftStart = $isClockedIn ? \App\Models\AttendanceLog::shiftStartOf($todayLog->office_shift) : $formStart;
+    $lateAfter = $shiftStart === null ? null : \App\Models\AttendanceLog::minutesOfDay($shiftStart) + \App\Services\AttendanceService::GRACE_MINUTES;
+    $shiftEnd = $isClockedIn ? \App\Models\AttendanceLog::shiftEndOf($todayLog->office_shift) : ($formStart === null ? null : \App\Models\AttendanceLog::shiftEndOf($formStart));
+    $clockText = fn (int $minutes) => sprintf('%02d:%02d %s', (intdiv($minutes, 60) + 11) % 12 + 1, $minutes % 60, $minutes < 720 ? 'AM' : 'PM');
+
+    $isPastGrace = $lateAfter !== null && now()->secondsSinceMidnight() > $lateAfter * 60;
+    $isBeforeShiftEnd = $shiftEnd !== null && now()->format('H:i') < $shiftEnd;
 @endphp
 
 @push('head')
@@ -26,6 +38,15 @@
     <!-- Task 1: Strict Script Isolation for Live Digital Clock -->
     <script>
     (function() {
+        // The late remark box shows once the grace time of the chosen shift (data-late-after, minutes of the day) has passed.
+        window.showLateRemark = function() {
+            const box = document.getElementById('lateRemarkContainer');
+            if (!box) return;
+            const now = new Date();
+            const secondsToday = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
+            box.classList.toggle('hidden', box.dataset.lateAfter === '' || secondsToday <= Number(box.dataset.lateAfter) * 60);
+        };
+
         function runLiveClock() {
             try {
                 const now = new Date();
@@ -43,12 +64,7 @@
                 if (liveTimeEl) liveTimeEl.textContent = strHours + ':' + minutes + ':' + seconds;
                 if (liveAmpmEl) liveAmpmEl.textContent = ampm;
 
-                const totalMinutes = now.getHours() * 60 + now.getMinutes();
-                const graceMinutes = 9 * 60 + 15;
-                const lateContainer = document.getElementById('lateRemarkContainer');
-                if (lateContainer && totalMinutes > graceMinutes) {
-                    lateContainer.classList.remove('hidden');
-                }
+                window.showLateRemark();
             } catch (err) {
                 console.error('[Clock Error]', err);
             }
@@ -178,7 +194,7 @@
                         <p class="text-sm font-medium text-gray-500 mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                             <span class="material-symbols-outlined text-base">calendar_today</span>
                             <span id="liveDate">{{ now()->format('l, j F Y') }}</span>
-                            <span class="text-xs text-gray-400 ml-1">(Shift: 09:00 AM &ndash; 06:00 PM)</span>
+                            <span class="text-xs text-gray-400 ml-1" id="shiftHours">{{ $shiftStart === null ? '(Shift: choose your shift)' : '(Shift: '.$clockText(\App\Models\AttendanceLog::minutesOfDay($shiftStart)).' – '.$clockText(\App\Models\AttendanceLog::minutesOfDay($shiftEnd)).')' }}</span>
                         </p>
                     </div>
 
@@ -269,14 +285,14 @@
                             <div class="grid grid-cols-3 gap-2">
                                 <div>
                                     <input type="radio" name="workMode" value="OFFICE" id="modeOffice" class="hidden work-mode-radio"
-                                        {{ $approvedActivityToday === null ? 'checked' : '' }} />
+                                        {{ $formMode === 'OFFICE' ? 'checked' : '' }} />
                                     <label for="modeOffice" class="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold cursor-pointer hover:bg-gray-100 transition-all text-center">
                                         <span class="material-symbols-outlined text-lg mb-0.5" aria-hidden="true">domain</span>
                                         Office
                                     </label>
                                 </div>
                                 <div>
-                                    <input type="radio" name="workMode" value="WFH" id="modeWfh" class="hidden work-mode-radio" />
+                                    <input type="radio" name="workMode" value="WFH" id="modeWfh" class="hidden work-mode-radio" {{ $formMode === 'WFH' ? 'checked' : '' }} />
                                     <label for="modeWfh" class="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold cursor-pointer hover:bg-gray-100 transition-all text-center">
                                         <span class="material-symbols-outlined text-lg mb-0.5">home</span>
                                         WFH
@@ -284,13 +300,37 @@
                                 </div>
                                 <div>
                                     <input type="radio" name="workMode" value="OUTSTATION" id="modeOutstation" class="hidden work-mode-radio"
-                                        {{ $approvedActivityToday !== null ? 'checked' : '' }} />
+                                        {{ $formMode === 'OUTSTATION' ? 'checked' : '' }} />
                                     <label for="modeOutstation" class="flex flex-col items-center justify-center py-2.5 px-3 rounded-xl border border-gray-200 bg-white text-gray-700 text-xs font-semibold cursor-pointer hover:bg-gray-100 transition-all text-center">
                                         <span class="material-symbols-outlined text-lg mb-0.5">commute</span>
                                         Outstation
                                     </label>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Office and shift (new on request, 29 December 2026; not in Java) -->
+                        <div id="officeChoice" class="{{ $formMode === 'OFFICE' ? '' : 'hidden' }}">
+                            <div class="flex gap-2">
+                                <div class="flex-1 min-w-0">
+                                    <label for="officeSelect" class="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">Office</label>
+                                    <select name="office" id="officeSelect" class="w-full text-base sm:text-xs font-semibold rounded-lg border-gray-300 focus:border-primary focus:ring-primary bg-white p-2.5">
+                                        @foreach ($offices as $code => $office)
+                                        <option value="{{ $code }}" data-starts="{{ implode(',', $office['starts']) }}" {{ $formOffice === $code ? 'selected' : '' }}>{{ $office['name'] }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div id="shiftChoice" class="flex-1 min-w-0 {{ count($formStarts) > 1 ? '' : 'hidden' }}">
+                                    <label for="shiftSelect" class="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">Shift</label>
+                                    <select name="shiftStart" id="shiftSelect" class="w-full text-base sm:text-xs font-semibold rounded-lg border-gray-300 focus:border-primary focus:ring-primary bg-white p-2.5">
+                                        <option value="">Choose shift</option>
+                                        @foreach ($offices['PDN']['starts'] as $start)
+                                        <option value="{{ $start }}" {{ old('shiftStart') === $start ? 'selected' : '' }}>{{ \Carbon\Carbon::createFromFormat('H:i', $start)->format('ga') }} – {{ \Carbon\Carbon::createFromFormat('H:i', \App\Models\AttendanceLog::shiftEndOf($start))->format('ga') }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            </div>
+                            <p id="shiftError" role="alert" class="hidden text-xs font-semibold text-red-600 mt-1.5">Choose your shift before clocking in.</p>
                         </div>
 
                         <!-- Geolocation Status Badge -->
@@ -303,10 +343,10 @@
                         </div>
 
                         <!-- Late Arrival Remark Prompt -->
-                        <div id="lateRemarkContainer" class="{{ $isPastGrace ? '' : 'hidden' }}">
+                        <div id="lateRemarkContainer" data-late-after="{{ $lateAfter }}" class="{{ $isPastGrace ? '' : 'hidden' }}">
                             <label class="block text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
                                 <span class="material-symbols-outlined text-sm">schedule</span>
-                                Late Arrival Remark (After 09:15 AM)
+                                <span>Late Arrival Remark (After <span id="lateAfter">{{ $clockText($lateAfter ?? 555) }}</span>)</span>
                             </label>
                             <input type="text" name="remarks" id="clockInRemarks" placeholder="e.g., Heavy traffic / LRT breakdown / Client morning call"
                                    class="w-full text-base sm:text-xs rounded-lg border-amber-300 focus:border-amber-500 focus:ring-amber-500 bg-amber-50/40 p-2.5" />
@@ -318,6 +358,7 @@
                             <span class="material-symbols-outlined text-xl">fingerprint</span>
                             Clock In Now
                         </button>
+                        <p id="locationError" role="alert" class="hidden text-xs font-semibold text-red-600"></p>
                     </form>
 
                     @elseif (! $isClockedOut)
@@ -333,7 +374,7 @@
                         <div class="space-y-2">
                             <div class="flex items-center justify-between text-xs">
                                 <span class="text-gray-500">Current Mode:</span>
-                                <span class="font-bold text-gray-800">{{ $todayLog->mode() }}</span>
+                                <span class="font-bold text-gray-800">{{ $todayLog->mode() }}{{ $todayLog->shiftLabel() ? ' · '.$todayLog->shiftLabel() : '' }}</span>
                             </div>
                             <div class="flex items-center justify-between text-xs">
                                 <span class="text-gray-500">Clock In Location:</span>
@@ -357,7 +398,7 @@
                         <div id="earlyRemarkContainer" class="{{ $isBeforeShiftEnd ? '' : 'hidden' }}">
                             <label class="block text-xs font-semibold text-amber-700 uppercase tracking-wider mb-1 flex items-center gap-1">
                                 <span class="material-symbols-outlined text-sm">info</span>
-                                Early Departure Reason (Before 06:00 PM)
+                                Early Departure Reason (Before {{ $clockText(\App\Models\AttendanceLog::minutesOfDay($shiftEnd ?? '18:00')) }})
                             </label>
                             <input type="text" name="remarks" id="clockOutRemarks" value="{{ old('remarks') }}" placeholder="e.g., Early client visit / Medical appointment"
                                    class="w-full text-base sm:text-xs rounded-lg border-amber-300 focus:border-amber-500 focus:ring-amber-500 bg-amber-50/40 p-2.5" />
@@ -515,6 +556,7 @@
                                                 
                                                 @else
                                                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700 border border-gray-200"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">domain</span> Office</span>
+                                                    @if ($item->shiftLabel())<span class="ml-1 text-[11px] font-semibold text-gray-500 shift-label">{{ $item->shiftLabel() }}</span>@endif
                                                 
                                             @endif
                                         </div>
@@ -580,7 +622,7 @@
                                     
                                     @elseif ($item->statusCode() === 'MISSED_PUNCH')
                                         <button type="button"
-                                                onclick="openCorrectionModal('{{ $item->id }}', '{{ $item->isoDate() }}', '{{ $item->clockInText() }}')"
+                                                onclick="openCorrectionModal('{{ $item->id }}', '{{ $item->isoDate() }}', '{{ $item->clockInText() }}', '{{ \App\Models\AttendanceLog::shiftEndOf($item->office_shift) }}')"
                                                 class="w-full px-3 py-2.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5">
                                             <span class="material-symbols-outlined text-sm">edit_calendar</span> Request Correction
                                         </button>
@@ -644,6 +686,7 @@
                                                     <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-gray-100 text-gray-700 border border-gray-200">
                                                         <span class="material-symbols-outlined text-[13px]" aria-hidden="true">domain</span> Office
                                                     </span>
+                                                    @if ($item->shiftLabel())<div class="text-[10px] font-semibold text-gray-500 mt-0.5 shift-label">{{ $item->shiftLabel() }}</div>@endif
                                                 
                                             @endif
                                         </td>
@@ -739,7 +782,7 @@
                                                 
                                                 @elseif ($item->statusCode() === 'MISSED_PUNCH')
                                                     <button type="button"
-                                                            onclick="openCorrectionModal('{{ $item->id }}', '{{ $item->isoDate() }}', '{{ $item->clockInText() }}')"
+                                                            onclick="openCorrectionModal('{{ $item->id }}', '{{ $item->isoDate() }}', '{{ $item->clockInText() }}', '{{ \App\Models\AttendanceLog::shiftEndOf($item->office_shift) }}')"
                                                             class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-[11px] transition-colors flex items-center gap-1 ml-auto">
                                                         <span class="material-symbols-outlined text-xs">edit_calendar</span> Request Correction
                                                     </button>
@@ -826,9 +869,14 @@
 ════════════════════════════════════════════════════════════════════ -->
 <script>
     // ── Task 3: Bulletproof Geolocation & Reverse Geocoding ──
-    // done (optional) runs once the position is known or could not be read.
+    // done (optional) runs once: when the position is known, or with the browser's error when it could not be read.
     function fetchAttendanceLocation(done) {
-        const finished = typeof done === 'function' ? done : function() {};
+        let called = false;
+        const finished = function(error) {
+            if (called || typeof done !== 'function') return;
+            called = true;
+            done(error);
+        };
         const displaySpan = document.querySelector('.location-display-text') || document.getElementById('realLocationName') || document.getElementById('locationDisplay');
         if (displaySpan) displaySpan.innerText = "Fetching location...";
 
@@ -853,6 +901,9 @@
                 if (latInput) latInput.value = Number(lat).toFixed(7);
                 if (lngInput) lngInput.value = Number(lng).toFixed(7);
 
+                // The address is looked up after the position and is saved with the record; wait 3 seconds for it at most.
+                setTimeout(finished, 3000);
+
                 try {
                     if (typeof google !== 'undefined' && google.maps && google.maps.Geocoder) {
                         const geocoder = new google.maps.Geocoder();
@@ -864,22 +915,27 @@
                             } else {
                                 updateLocationUI("Unknown Area (GPS Verified)");
                             }
+                            finished();
                         });
                     } else {
                         updateLocationUI("Location Verified (Maps API Offline)");
+                        finished();
                     }
                 } catch (error) {
                     console.error("Geocoding failed safely:", error);
                     updateLocationUI("Location Verified (Maps API Offline)");
+                    finished();
                 }
-                finished();
             },
             function(error) {
                 console.error("Geolocation permission denied or failed:", error);
-                updateLocationUI("Location Access Required");
-                finished();
+                // An earlier read that fails late must not overwrite a position that was found since.
+                const latInput = document.getElementById('clockInLat') || document.getElementById('clockOutLat');
+                if (!latInput || !latInput.value) updateLocationUI("Location Access Required");
+                finished(error);
             },
-            { enableHighAccuracy: true, timeout: 10000 }
+            // A phone indoors can need more than 10 seconds. A position read in the last 30 seconds is reused.
+            { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 }
         );
     }
 
@@ -937,11 +993,78 @@
         fetchAttendanceLocation();
     }
 
+    // Office and shift (new on request, 29 December 2026): the hours under the date and the late remark follow the choice.
+    (function() {
+        const office = document.getElementById('officeSelect');
+        if (!office) return;
+        const shift = document.getElementById('shiftSelect');
+        const pad = function(n) { return String(n).padStart(2, '0'); };
+        const clock = function(m) { return pad((Math.floor(m / 60) + 11) % 12 + 1) + ':' + pad(m % 60) + ' ' + (m < 720 ? 'AM' : 'PM'); };
+
+        function update() {
+            const inOffice = document.getElementById('modeOffice').checked;
+            const starts = office.options[office.selectedIndex].dataset.starts.split(',');
+            document.getElementById('officeChoice').classList.toggle('hidden', !inOffice);
+            document.getElementById('shiftChoice').classList.toggle('hidden', starts.length === 1);
+            document.getElementById('shiftError').classList.add('hidden');
+
+            const start = !inOffice ? '09:00' : (starts.length === 1 ? starts[0] : shift.value);
+            const minutes = start ? Number(start.slice(0, 2)) * 60 + Number(start.slice(3)) : null;
+            document.getElementById('shiftHours').textContent = minutes === null
+                ? '(Shift: choose your shift)' : '(Shift: ' + clock(minutes) + ' – ' + clock(minutes + {{ \App\Models\AttendanceLog::SHIFT_HOURS * 60 }}) + ')';
+            document.getElementById('lateRemarkContainer').dataset.lateAfter = minutes === null ? '' : minutes + {{ \App\Services\AttendanceService::GRACE_MINUTES }};
+            if (minutes !== null) document.getElementById('lateAfter').textContent = clock(minutes + {{ \App\Services\AttendanceService::GRACE_MINUTES }});
+            window.showLateRemark();
+        }
+
+        document.querySelectorAll('input[name="workMode"]').forEach(function(radio) { radio.addEventListener('change', update); });
+        office.addEventListener('change', update);
+        shift.addEventListener('change', update);
+        update();
+    })();
+
+    // Changed on request (29 December 2026; Java sends at once): the form is sent only once the position is known, so a
+    // press before the phone has found it no longer arrives empty.
     function handleClockInSubmit() {
         const btn = document.getElementById('btnClockIn');
-        if (btn) btn.disabled = true;
-        document.getElementById('clockInForm').submit();
+        if (btn.disabled) return;
+
+        // PDN has two shifts: nothing is sent until one is chosen.
+        const needsShift = document.getElementById('modeOffice').checked
+            && !document.getElementById('shiftChoice').classList.contains('hidden') && !document.getElementById('shiftSelect').value;
+        if (needsShift) {
+            document.getElementById('shiftError').classList.remove('hidden');
+            return;
+        }
+        const notice = document.getElementById('locationError');
+        const label = btn.innerHTML;
+        notice.classList.add('hidden');
+        btn.disabled = true;
+        btn.textContent = 'Checking your location...';
+
+        fetchAttendanceLocation(function(error) {
+            if (document.getElementById('clockInLat').value && document.getElementById('clockInLng').value) {
+                document.getElementById('clockInForm').submit();
+                return;
+            }
+            btn.disabled = false;
+            btn.innerHTML = label;
+            notice.textContent = error && error.code === 1
+                ? 'Location not detected: allow location access and try again to clock in.'
+                : 'Location not detected: your phone could not find its position. Move near a window and try again to clock in.';
+            notice.classList.remove('hidden');
+        });
     }
+
+    // Enter in the remark box (the phone keyboard's "Go") would send the form by itself: it goes the same way as the button.
+    (function() {
+        const form = document.getElementById('clockInForm');
+        if (!form) return;
+        form.addEventListener('submit', function(event) {
+            event.preventDefault();
+            handleClockInSubmit();
+        });
+    })();
 
     // Office clock-out: the page may have been open since the morning, so the position is read again when the button is pressed.
     (function() {
@@ -959,7 +1082,7 @@
     })();
 
     // ── Correction Modal Controls ──
-    function openCorrectionModal(id, dateStr, clockInStr) {
+    function openCorrectionModal(id, dateStr, clockInStr, shiftEnd) {
         const modalId = document.getElementById('modalLogId');
         const modalDate = document.getElementById('modalLogDate');
         const displayDate = document.getElementById('modalDisplayDate');
@@ -970,7 +1093,7 @@
         if (modalDate) modalDate.value = dateStr;
         if (displayDate) displayDate.textContent = dateStr;
         if (displayClockIn) displayClockIn.textContent = clockInStr;
-        if (proposedTime) proposedTime.value = "18:00";
+        if (proposedTime) proposedTime.value = shiftEnd || "18:00";
 
         const modal = document.getElementById('correctionModal');
         if (modal) {

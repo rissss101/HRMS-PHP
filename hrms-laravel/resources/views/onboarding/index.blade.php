@@ -388,6 +388,19 @@ document.addEventListener('DOMContentLoaded', function() {
         console.error("Bank dropdown or custom wrapper elements not found in the DOM.");
     }
 });
+
+// New rule (2026-12-29): the Back button on this page logs the user out. The extra history entry catches it here;
+// where the browser skips that entry, the sign-in page it reaches signs the user out (EnsureOnboarded).
+(function () {
+    var logout = document.getElementById('onboardingLogout');
+    if (!logout || !window.history || !history.pushState) {
+        return;
+    }
+    history.pushState({ onboarding: true }, '', location.href);
+    window.addEventListener('popstate', function () {
+        logout.submit();
+    });
+})();
 </script>
 
 </body>

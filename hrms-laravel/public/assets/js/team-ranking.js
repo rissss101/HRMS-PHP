@@ -6,6 +6,7 @@
 
     const el = (id) => document.getElementById(id);
     const type = el('rankingType'), time = el('rankingTime'), period = el('rankingPeriod'), by = el('rankingBy');
+    const department = el('rankingDepartment'); // CEO and Superadmin only
     const bars = el('rankingBars'), state = el('rankingState'), detail = el('rankingDetail'), tip = el('rankingTip');
     const [year, month] = root.dataset.today.split('-').map(Number);
     const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -42,6 +43,7 @@
         bars.style.opacity = '.5'; // the old bars stay until the new ones are there
         try {
             const query = new URLSearchParams({ type: type.value, filterType: time.value, dateTarget: period.value, rankBy: by.value });
+            if (department && department.value) query.set('department', department.value);
             const response = await fetch(root.dataset.url + '?' + query, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
             const body = await response.json().catch(() => ({}));
             if (mine !== request) return; // a newer choice was made meanwhile
@@ -108,7 +110,7 @@
                 piece.dataset.code = part.code;
                 piece.dataset.value = part.text;
                 piece.dataset.label = `${row.name} · ${part.label}`;
-                if (row.parts.length) piece.append(make('span', '', part.code + ' ' + part.value));
+                if (row.parts.length) piece.append(make('span', '', part.code + ' ' + part.value + (part.balance != null ? ' (' + part.balance + ')' : '')));
                 line.append(piece);
             });
             plot.append(line);
@@ -125,7 +127,7 @@
         return item;
     }
 
-    /** "AL 5" is written in a part only where it fits; the line under the name always has it. */
+    /** "AL 5 (13)" is written in a part only where it fits; the line under the name always has the used days. */
     function fitLabels() {
         bars.querySelectorAll('.rank-part > span').forEach((label) => {
             label.style.display = '';
@@ -183,7 +185,7 @@
 
     el('rankingDetailClose').addEventListener('click', () => { selected = null; showDetail(false); });
     time.addEventListener('change', () => { fillPeriods(); load(); });
-    [type, period, by].forEach((field) => field.addEventListener('change', load));
+    [type, period, by, department].filter(Boolean).forEach((field) => field.addEventListener('change', load));
     fillPeriods();
     load();
 })();

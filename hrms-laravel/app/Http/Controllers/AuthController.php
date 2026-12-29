@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Middleware\EnsureOnboarded;
 use App\Models\User;
 use App\Services\AdminContext;
 use App\Services\AuthenticatorService;
@@ -31,16 +32,17 @@ class AuthController extends Controller
         private AuthenticatorService $authenticators,
     ) {}
 
-    public function show(Request $request): View
+    public function show(Request $request): Response
     {
         // A query value wins, so old links such as auth.jsp?message=... still work.
         $value = fn (string $key) => is_string($request->query($key)) ? $request->query($key) : session($key);
 
-        return $this->page([
+        // Never from the browser's cache (2026-12-29): on Back the browser reused a stored copy and its message was lost.
+        return response($this->page([
             'errorMsg' => $value('error'),
             'successMsg' => $value('message'),
             'view' => $value('view'),
-        ]);
+        ]))->header('Cache-Control', 'no-store, private');
     }
 
     public function login(Request $request): RedirectResponse
@@ -136,12 +138,15 @@ class AuthController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
+        // New (2026-12-29): leaving the onboarding page (Log Out or the Back button) says why the system was closed.
+        $onboarding = ($user = Auth::guard('web')->user()) !== null && ! $user->is_onboarded;
+
         Auth::guard('web')->logout();
         Auth::guard('admin')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return $this->back(['message' => 'You have been logged out.']);
+        return $this->back(['message' => $onboarding ? EnsureOnboarded::LOGGED_OUT : 'You have been logged out.']);
     }
 
     public function register(Request $request): RedirectResponse

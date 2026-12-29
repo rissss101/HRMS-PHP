@@ -48,13 +48,13 @@ class LeaveService
     }
 
     /**
-     * The refusal for dates the employee already has leave on, or null. Rejected (which includes cancelled)
-     * and expired requests do not count. $exceptId is the request being edited.
+     * The refusal for dates the employee already has leave on, or null. Rejected (which includes leave the staff
+     * member cancelled), expired and cancelled (approved by the Superadmin, since 29 Dec 2026) requests do not count. $exceptId is the request being edited.
      */
     public function overlapRefusal(int $userId, string $start, string $end, ?int $exceptId = null, bool $byAdmin = false): ?string
     {
         $other = LeaveRequest::where('user_id', $userId)->where('id', '!=', $exceptId ?? 0)
-            ->whereNotIn('status', ['REJECTED', 'EXPIRED'])
+            ->whereNotIn('status', ['REJECTED', 'EXPIRED', 'CANCELLED'])
             ->where('start_date', '<=', $end)->where('end_date', '>=', $start)
             ->orderBy('start_date')->first();
 
@@ -84,7 +84,7 @@ class LeaveService
     public function hasAppliedForHajj(int $userId, ?int $exceptId = null): bool
     {
         return LeaveRequest::where('user_id', $userId)->where('leave_type', 'HL')
-            ->where('status', '!=', 'REJECTED')->where('id', '!=', $exceptId ?? 0)->exists();
+            ->whereNotIn('status', ['REJECTED', 'CANCELLED'])->where('id', '!=', $exceptId ?? 0)->exists(); // CANCELLED: 29 Dec 2026
     }
 
     /**

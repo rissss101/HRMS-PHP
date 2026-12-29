@@ -152,7 +152,7 @@ All four stylesheets and the scripts are copied unchanged, except `auth.js` (all
 | Notifications, e-mail | Acknowledge works signed out | Needs login | Changed |
 | Dashboard messages | Yellow box, "Update Profile" on all, stays until closed | Card by message type with a matching button; gone at the next sign-in | Changed |
 | Profile, onboarding | Account number rules differ; numbers in plain text | 10–16 digits; encrypted; one pending request, cancellable | Changed |
-| Attendance | Office fallback when location fails; anyone can approve a correction | No clock-in without location; Office inside one of three areas (Glosev Office and PDN 50 m, Polisas 500 m), also at clock-out; corrections approved by Superadmin only | Changed |
+| Attendance | Office fallback when location fails; anyone can approve a correction | No clock-in without location; Office inside the chosen office (HQ Office and PDN 150 m, Polisas 500 m), each with its own hours and two shifts at PDN; an office area also at clock-out; corrections approved by Superadmin only | Changed |
 | Leave types, notice, Hajj, unpaid limit | As coded | Same, and edits are re-checked | Changed |
 | Leave balances | AL 14 or 18; no check | AL 18 + up to 3 carried; AL/MC refused over balance; EL over balance becomes Unpaid | Same as leave branch |
 | Manage Leave (holidays, quotas) | Leave branch only | Included | Same as leave branch |
@@ -179,7 +179,6 @@ All four stylesheets and the scripts are copied unchanged, except `auth.js` (all
 ### In both systems
 
 - Permission gaps in files, payslip upload and the public calendar. (Payout and approval gaps were closed in Laravel on 16 December 2026.)
-- No screen to process leave cancellation requests.
 - Pending leave does not reserve balance.
 - Some lists are not paged and will slow down as data grows.
 - Pages load Tailwind, fonts and chart libraries from public sites, so they need internet access.
@@ -192,6 +191,7 @@ See `OPEN_BUGS_AND_FIX_PLAN.md`.
 - Security holes: unsalted passwords, no CSRF protection, uploads served without login, plain-text bank and tax numbers, script injection in several pages, keys inside a tracked build file.
 - Needs a Java application server.
 - Upload folders are fixed Windows paths.
+- No screen to process leave cancellation requests. (Laravel: the Superadmin decides them since 29 December 2026; an approved one becomes `CANCELLED`.)
 
 ### Only Laravel
 
@@ -211,7 +211,7 @@ See `OPEN_BUGS_AND_FIX_PLAN.md`.
 
 1. Complete the browser checklist.
 2. Decide the Wave 1 items in the bug plan.
-3. Set up HTTPS, cron, mail, upload limits, `curl.cainfo`, `APP_URL`, `APP_ENV=production`, `APP_DEBUG=false`. Leave `MAIL_TO_ADDRESS` out: with `APP_ENV=local` it sends every e-mail to one test inbox. Set `APP_TIMEZONE=Asia/Kuala_Lumpur`, and run `SELECT NOW()` in phpMyAdmin: it must show Malaysian time, because clock-in times come from the database clock.
+3. Set up HTTPS, cron, mail, upload limits, `curl.cainfo`, `APP_URL`, `APP_ENV=production`, `APP_DEBUG=false`. Set `APP_TIMEZONE=Asia/Kuala_Lumpur`, and run `SELECT NOW()` in phpMyAdmin: it must show Malaysian time, because clock-in times come from the database clock.
 4. Run the two leave database scripts on production, then `hrms:add-payment-block`, `hrms:add-authenticator-table` (without this table nobody can sign in), `hrms:add-cash-advance-table` (without it the Claims, Approvals and Finance Payouts pages fail), `hrms:encrypt-financial-data` and `hrms:encrypt-files`.
 5. Remove or disable the test accounts: staff accounts from before 26 December 2026 sign in without an authenticator code. Each admin signs in once and saves their e-mail on My Profile; until then they get no security e-mails.
 6. Back up `APP_KEY`; rotate the real keys.

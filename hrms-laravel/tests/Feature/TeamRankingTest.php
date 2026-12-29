@@ -91,13 +91,19 @@ class TeamRankingTest extends LocalDatabaseTestCase
         $row = $this->ranking('LEAVE')['rows'][0];
         $this->assertSame(['Aina', '6.5 days', 'AL 3 · EL 0.5 · UL 1 · MC 2'], [$row['name'], $row['valueText'], $row['note']]);
         $this->assertSame(['AL', 'EL', 'UL', 'MC'], array_column($row['parts'], 'code'));
-        $this->assertSame([['Annual Leave', '3 days'], ['Emergency Leave', '0.5 days'], ['Unpaid Leave', '1 day'], ['Medical Leave', '2 days'], ['Total', '6.5 days']], $row['totals']);
+        // 2026-12-29: the days left of the year in brackets (AL 18, EL 3, UL 90, MC 14); the line under the name is unchanged.
+        $this->assertEquals([15, 2.5, 89, 12], array_column($row['parts'], 'balance'));
+        $this->assertSame([['Annual Leave', '3 days (15 left)'], ['Emergency Leave', '0.5 days (2.5 left)'], ['Unpaid Leave', '1 day (89 left)'],
+            ['Medical Leave', '2 days (12 left)'], ['Total', '6.5 days']], $row['totals']);
         $this->assertCount(4, $row['records']);
 
         $july = $this->ranking('LEAVE', 'MONTHLY', '2031-07')['rows'][0];
         $august = $this->ranking('LEAVE', 'MONTHLY', '2031-08')['rows'][0];
         $this->assertSame(['4 days', '4 of 8'], [$july['valueText'], $july['records'][0][3]]);
         $this->assertSame('4 days', $august['valueText']);
+        // The bracket is the whole year: July shows 4 days used of the period but 10 left of 18 (8 taken in the year).
+        $this->assertEquals([4, 10], [$july['parts'][0]['value'], $july['parts'][0]['balance']]);
+        $this->assertSame(0, DB::table('leave_balances')->where('user_id', $this->zul->id)->count()); // the chart writes nothing
         $this->assertSame('8 days', $this->ranking('LEAVE', 'QUARTERLY', '2031-Q3')['rows'][0]['valueText']);
     }
 
@@ -152,6 +158,28 @@ class TeamRankingTest extends LocalDatabaseTestCase
             ->assertExactJson(['error' => 'Access denied. Supervisor or Management role required.']);
         $this->app['auth']->forgetGuards();
         $this->getJson(route('team.ranking'))->assertUnauthorized();
+    }
+
+    /** New on request (2026-12-29): those who see everyone can narrow the chart to one department; an HOD cannot. */
+    public function test_the_ceo_can_choose_a_department(): void
+    {
+        $ceo = $this->staff(['role_id' => 6]);
+        $sales = $this->staff(['full_name' => 'Sales Person', 'department_id' => 3]);
+        $finance = $this->staff(['full_name' => 'Finance Person', 'department_id' => 2]);
+        $this->actingAs($ceo, 'web');
+        $names = fn (array $more) => array_column($this->ranking('CLAIM', 'MONTHLY', '2031-03', $more)['rows'], 'name');
+
+        $this->assertContains('Sales Person', $names([]));
+        $this->assertContains('Finance Person', $names([]));
+        $sales = $names(['department' => 'Sales']);
+        $this->assertContains('Sales Person', $sales);
+        $this->assertNotContains('Finance Person', $sales);
+        $this->assertSame([], $names(['department' => 'Nowhere']));
+        $this->get(route('team.index'))->assertOk()->assertSee('id="rankingDepartment"', false)->assertSee('All departments');
+
+        $this->actingAs($this->hod, 'web');
+        $this->assertSame(['Aina', 'Zul'], $names(['department' => 'Sales'])); // ignored for an HOD
+        $this->get(route('team.index'))->assertOk()->assertDontSee('id="rankingDepartment"', false);
     }
 
     public function test_a_wrong_choice_is_refused_and_the_page_has_the_chart(): void

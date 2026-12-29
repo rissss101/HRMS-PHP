@@ -309,6 +309,9 @@ Route::middleware('admin')->group(function () {
         Route::post('/approvals/attendance/approve', 'approveAttendance')->name('attendance.approve');
         Route::post('/approvals/attendance/reject', 'rejectAttendance')->name('attendance.reject');
         Route::post('/approvals/attendance/amend', 'amendAttendance')->name('attendance.amend');
+        // New (2026-12-29, B6): the Superadmin decides requests to cancel approved leave.
+        Route::post('/approvals/cancellation/approve', 'approveCancellation')->name('cancellation.approve');
+        Route::post('/approvals/cancellation/reject', 'rejectCancellation')->name('cancellation.reject');
     });
 });
 

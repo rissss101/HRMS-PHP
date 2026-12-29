@@ -11,8 +11,6 @@ use Carbon\CarbonImmutable;
  */
 class AnalyticsMetrics
 {
-    public const LATE_AFTER = '09:15';
-    public const SHIFT_START = '09:00';
     /** Changed on request (28 Dec 2026): by purpose, and flagged as soon as it has passed (CashAdvanceSettlement). */
     public const CASH_ADVANCE_RECEIPT_PERIOD = '48 hours (purchase) or 2 weeks (outstation)';
     public const LONG_DAY_HOURS = 11.0;

@@ -30,7 +30,7 @@ Set up before converting anything:
 - Done: the three default migrations, `UserFactory` and the seeding of a test user are removed. Never run `php artisan migrate` against these databases.
 - Done: `User` is mapped to the existing `users` table.
 - Timezone: `.env` has `APP_TIMEZONE=Asia/Kuala_Lumpur` and `config/app.php` reads it. Set it on the host too. Java mixes JVM time and MySQL `NOW()`/`CURDATE()`.
-- Done: `config/hrms.php` reads `ALLOWED_EMAIL_DOMAINS` (in `.env` and `.env.example`, currently `glosev.com`).
+- Done: `config/hrms.php` reads `ALLOWED_EMAIL_DOMAINS` (in `.env` and `.env.example`, `glosev.com,gmail.com` since 28 December 2026).
 - Production `.env`: `APP_DEBUG=false`.
 - Done: the real Google, Gemini and SMTP values are copied from the Java `config.properties` into `.env` (git-ignored); `.env.example` holds placeholders only. `MAIL_MAILER=log`, so development sends no real email; set it to `smtp` to send.
 
@@ -1507,12 +1507,12 @@ These are ported exactly as the Java code behaves, by decision. Review them when
 
 | # | Decision (2026-12-15) |
 | --- | --- |
-| B25 | Attendance must not register when the location cannot be detected; Office must be within 50 m of the office (since 28 December 2026: inside one of three areas) |
+| B25 | Attendance must not register when the location cannot be detected; Office must be within 50 m of the office (since 28 December 2026: inside one of three areas; since 29 December: 150 m for Glosev Office and PDN) |
 | Office location | 3.1106256053309664, 101.66569647961381 (your coordinate; about 11 m from the Java value), in `AttendanceService`. PDN and Polisas added on 28 December 2026 |
 | Q1 | Java project moved to `hrms-java/HRMS/` |
 | Q2 | Full export (structure and dummy data) supplied as `db/hrms.sql`. No migrations or seeders may alter existing tables |
 | Q3 | Fix all security vulnerabilities (Critical to Low) without changing business logic, process or permissions. Re-hash old passwords on login |
-| Q4 | Registration domains come from `ALLOWED_EMAIL_DOMAINS`; live is `glosev.com` only |
+| Q4 | Registration domains come from `ALLOWED_EMAIL_DOMAINS`; live is `glosev.com` and `gmail.com` (changed 28 December 2026) |
 | Q5 | `roles` and `departments` rows are in the export |
 | Q9 | The calendar stays as it is (P8) |
 | Q14, Q20 | The Java app keeps running, on a separate database |
@@ -1673,7 +1673,9 @@ Files: `app/Services/PasswordResetService.php`, `tests/Feature/PasswordResetTest
 
 Tests: `PasswordResetTest` (9): same answer for known and unknown addresses; no link for disabled or unactivated accounts; the link opens the card with private headers; address bar and five kinds of changed link refused; expiry at 60 minutes; each password rule and the mismatch; a successful reset works once, signs in with the new password only and sends the notice; throttling. 272 tests pass. **Not checked:** the pages in a browser, and a real e-mail.
 
-**Test inbox (development only).** To try e-mails for real on a copy of the live data without mailing the staff in it, `config/mail.php` has a global "to" address: with `MAIL_TO_ADDRESS` set and `APP_ENV=local`, every e-mail goes to that one inbox (cc and bcc dropped). It is ignored in any other environment, so tests and the live server are not affected. The local `.env` now uses `MAIL_MAILER=smtp` (the Office 365 account the Java app uses) with `MAIL_TO_ADDRESS` set to the developer's own inbox. With `MAIL_MAILER=log` instead, the e-mail is written to `storage/logs/laravel.log` as HTML, so a link copied from there has `&amp;` where it needs `&`.
+**Removed on 28 December 2026 on request, before the upload to the live server:** the test inbox below. `config/mail.php` has no "to" address any more and `MAIL_TO_ADDRESS` does nothing, so every e-mail goes to the person it is for, also from a development computer that uses SMTP. Use `MAIL_MAILER=log` to test without sending. The same day `gmail.com` was added to the domains that may register (`config/hrms.php`, `ALLOWED_EMAIL_DOMAINS`).
+
+**Test inbox (development only), history.** To try e-mails for real on a copy of the live data without mailing the staff in it, `config/mail.php` has a global "to" address: with `MAIL_TO_ADDRESS` set and `APP_ENV=local`, every e-mail goes to that one inbox (cc and bcc dropped). It is ignored in any other environment, so tests and the live server are not affected. The local `.env` now uses `MAIL_MAILER=smtp` (the Office 365 account the Java app uses) with `MAIL_TO_ADDRESS` set to the developer's own inbox. With `MAIL_MAILER=log` instead, the e-mail is written to `storage/logs/laravel.log` as HTML, so a link copied from there has `&amp;` where it needs `&`.
 
 ## Claim e-mails: Finance payout notices and new wording (23 December 2026)
 
@@ -1787,11 +1789,11 @@ Tests: 4 new (what is added up, what is left out, no late days, and the approval
 
 | Area | Centre | Radius |
 | --- | --- | --- |
-| Glosev Office | 3.1106256053309664, 101.66569647961381 | 50 m |
-| PDN | 3.173301594976001, 101.70638065263081 | 50 m |
+| Glosev Office | 3.1106256053309664, 101.66569647961381 | 150 m (50 m until 29 December 2026) |
+| PDN | 3.173301594976001, 101.70638065263081 | 150 m (50 m until 29 December 2026) |
 | Polisas | 3.862073, 103.316798 | 500 m |
 
-- **Clock-in as Office:** accepted inside any one of the three areas, for all staff. Outside, the message names the nearest: "Out of Office Range: You are 55.0m away from PDN (allowed radius: 50.0m)."
+- **Clock-in as Office:** accepted inside any one of the three areas, for all staff. Outside, the message names the nearest: "Out of Office Range: You are 155.0m away from PDN (allowed radius: 150.0m)."
 - **Clock-out after an Office clock-in:** needs one of the three areas too; it need not be the area of the clock-in. Without a location: "Location not detected: allow location access and try again to clock out." The typed early-departure reason is kept when it is refused.
 - The page reads the location again when "Clock Out" is pressed, because it may have been open since the morning.
 - **WFH and Outstation** are unchanged: a detected location at clock-in, no check at clock-out.
@@ -1947,6 +1949,76 @@ Files: `partials/notification-cards` (new); `NotificationService`, `Notification
 File: `admin/approvals/index`. Tests: 5 new in `AdminApprovalsTest`; 351 tests pass. In a browser (Edge, separate database, made-up people), as HR Admin and Superadmin: the three lists, View Details, Approve, Reject, Amend, a long name at 1366 pixels, phone width.
 
 **Also fixed on request:** B108, only a rejected request shows "Rejected". A leave that is taken shows "Completed", others "Cancellation Requested", "Auto Converted" or "Incomplete", the words of the staff leave history.
+
+## Team Ranking: department filter and leave balance (29 December 2026)
+
+New on request, no Java original.
+
+- **Department filter:** a "Department" dropdown ("All departments" first) for those who see all staff on Team: the CEO and a Superadmin signed in as staff. It narrows Claim, Leave and Attendance (Late). An HOD does not get it, and the server ignores the value for them.
+- **Leave balance in brackets:** for each leave type used in the period, the bar shows the days used, then the days left of that year, e.g. "AL 16 (2)" (hidden in a part too narrow for it; the hover box always has it). The details list shows "16 days (2 left)". The line under the name keeps the used days only, as the user asked. The bracket is the whole year of the chosen period, so for a month or quarter the first number is that period and the bracket the year. Quotas as in Manage Leave (AL 18 plus carried and adjusted days, MC 14, EL 3, HL 40, UL 90); negative when an amendment went over.
+- The balance is read only (`LeaveBalanceService::remainingFor`): opening the chart creates or changes no balance row.
+
+Files: `TeamController::ranking`, `TeamRankingService::leaveSummary`, `LeaveBalanceService::remainingFor`, `team/_ranking`, `public/assets/js/team-ranking.js`. Tests: `TeamRankingTest` (1 new, 1 extended); 371 pass. Browser check as CEO and HOD on a temporary copy: passed.
+
+## Office hours and PDN shifts (29 December 2026)
+
+No Java original: Java has one office and one 09:00 start. New on request.
+
+| Choice at clock-in | Working hours | Late after |
+| --- | --- | --- |
+| Office, HQ Office (the former "Glosev Office", Bangsar) | 09:00–18:00 | 09:15 |
+| Office, PDN, 8am shift | 08:00–17:00 | 08:15 |
+| Office, PDN, 11am shift | 11:00–20:00 | 11:15 |
+| Office, Polisas | 08:00–17:00 | 08:15 |
+| WFH, Outstation | 09:00–18:00 | 09:15 |
+
+- **Database change (existing table, approved by the user):** `attendance_logs.office_shift` (VARCHAR(20), empty allowed), e.g. `PDN 08:00`. Added by `php artisan hrms:add-attendance-shift-column` (`--dry-run` prints the SQL; safe to run again). Run on `hrms_db_laravel` on 29 December after a backup (`storage/app/private/backups/hrms_db_laravel_before_shift_column_20261229.sql`); all 871 earlier rows stay empty. **A database without the column must not get this code: every clock-in would fail.**
+- **Clock-in:** an "Office" dropdown (HQ Office preselected) and, for PDN only, a "Shift" dropdown with nothing preselected. PDN is a flexible schedule with no supervisor assigning shifts, so the staff member chooses; choosing the wrong one is the staff member's responsibility (user's decision). The server requires the phone to be inside the chosen office ("Out of Office Range: … away from PDN …") and a PDN shift ("Choose your office, and your shift at PDN, before clocking in."). The choice is stored once; a second clock-in request cannot change it. No office in the request means HQ Office.
+- **The same hours everywhere:** the "Shift:" line under the date, the late remark box, the early departure reason, late minutes (dashboard and Team ranking), approval of a correction (from the Team page or Audit & Amendments) and the proposed clock-out in the correction windows. Overtime is unchanged: it counts hours worked, and every shift is 9 hours.
+- **Shown in history** as "PDN, 8am" on the staff Attendance page (and its PDF), the Team page and Admin History.
+- Records without a value (WFH, Outstation, everything before this change) are judged by 09:00. Clock-out still needs any one of the three areas.
+- **Clock In waits for the location (B110, logic change on request).** "Clock In Now", and Enter in the remark box, show "Checking your location...", read the position and send only then (20-second limit, a position of the last 30 seconds is reused; the address is waited for 3 seconds at most). Without a position nothing is sent: "Location not detected: allow location access and try again to clock in." or "… your phone could not find its position. Move near a window and try again to clock in." The server checks are unchanged.
+- The AI summaries no longer say "after 09:15" for everyone.
+- The office radius of HQ Office and PDN was raised from 50 m to 150 m the same day; Polisas stays 500 m.
+
+Files: `AttendanceService` (`OFFICE_AREAS`, `officeShift`, `statusFor`, `lateLogs`), `AttendanceLog` (`shiftStartOf`, `shiftEndOf`, `shiftLabel`), `AttendanceController`, `AdminApprovalService`, `AddAttendanceShiftColumn`, the views `attendance/index`, `team/index`, `admin/history`, `admin/approvals/index`, and the wording in `AiReview`, `AiInsightService`.
+
+Tests: 5 new in `AttendanceModuleTest`; 370 pass. Browser check on a temporary copy with simulated positions: 18 of 18 steps. **Not checked:** a real phone at the offices.
+
+## Live update guide and package script (29 December 2026)
+
+No Java original. `HRMS-Live-Update-Guide.pdf` (workspace root) describes how to update the code on the cPanel server. `hrms-laravel/scripts/build-live-package.php` builds the upload zip: the application and a production-only `vendor`, without `.env`, `storage`, tests, local SQLite files or `public/index.php`, `public/.htaccess` and `public/.user.ini`. The live site is served from `hrms-demo/public`; its `.htaccess` holds the cPanel PHP 8.3 setting.
+
+Test fix the same day: `LeaveModuleTest::test_submission_rules` failed on 29 December because `today()->subMonths(10)` rolled over to 1 March. It now uses `subMonthsNoOverflow`. The application was correct. 352 tests pass.
+
+## Onboarding on every page, and the user manual (29 December 2026)
+
+**Onboarding (B109), new rule on request.** Java checked `is_onboarded` only in the Leave, Claim and Profile servlets and JSPs, so the Laravel port did the same. A new user who pressed Back on the onboarding page reached the authenticator page, which sends a signed-in user to the dashboard, and the dashboard, Attendance, Activity and Payroll had no check.
+
+- `app/Http/Middleware/EnsureOnboarded.php`, added to the `web` group in `bootstrap/app.php`: a signed-in staff member with `is_onboarded = 0` reaches only `OnboardingController` and Log Out. Every other page goes to the onboarding page; a JSON call gets 403 `{"success":false,"error":"Please complete your onboarding first."}`.
+- Back from onboarding: the page adds one history entry and logs out on `popstate`. Where the browser skips that entry, Back reaches the login or authenticator page; opening either of them while not onboarded logs the user out (other sign-in actions, such as an e-mailed link, go on signed out). The login page is now sent with `Cache-Control: no-store` and reloads when the browser shows it from memory, so the server always sees Back.
+- The message after leaving the onboarding page, by Back or Log Out: "You have been logged out. Please complete your onboarding the next time you sign in."
+- The old checks in the Leave, Claim and Profile controllers stay.
+
+**User manual, new on request.** My Profile has a "User Manual" card under Contact Info with Open (new tab) and Download. The file is `storage/app/private/uploads/Media/Glosev HRMS User Manual.pdf` (setting `hrms.user_manual`); `Media` files open for every signed-in user through `FileController`. The card is hidden when the file is missing. The file is not in Git or in the live package: upload it to the same folder on the server.
+
+Tests: `OnboardingGateTest` (6) and one in `ProfileModuleTest`.
+
+## Leave cancellations and the rejection message (29 December 2026)
+
+**Leave cancellations (B6), new rule on request.** In Java a staff member can ask to cancel an approved leave (status `PENDING_CANCELLATION`), but no page decides it, so the request stays for good and the days stay used. The answer of 29 December: the Superadmin decides, an approved cancellation gets the new status `CANCELLED`, and a leave whose dates have passed counts as taken (`COMPLETED`).
+
+- **Database change (existing table, approved by the user):** `leave_requests.status` is an ENUM, so `CANCELLED` must be added once: `php artisan hrms:add-leave-cancelled-status` (`app/Console/Commands/AddLeaveCancelledStatus.php`). It only appends the value; no row changes. `--dry-run` prints the SQL, and a second run says "already allows CANCELLED. Nothing changed." Run on `hrms_db_laravel` on 29 Dec after a backup (`storage/app/private/backups/hrms_db_laravel_before_cancelled_status_20261229.sql`). The live database gets it with the next full import of the local database (the user's plan, 29 Dec); if the live database is ever updated without an import, run the command before uploading this code, or an approved cancellation fails with an error page.
+- **Who and where:** Superadmin only. Audit & Amendments has a new tab "Leave Cancellations" with the number waiting. It lists every `PENDING_CANCELLATION` leave with View Details, Approve and Reject; both buttons ask first. The status filter does not apply to this tab. The HR Admin has no such tab; a direct post gets 403 "Only Superadmin can approve or reject leave cancellation requests."
+- **Approve:** the leave becomes `CANCELLED` and its days go back into the balance. **Reject:** it goes back to `APPROVED` and still counts. A decision is possible up to and including the leave's last day.
+- **Dates already passed:** whichever button is pressed, the leave becomes `COMPLETED` with "Leave #N has already ended, so it counts as taken. Its status is now Completed." The leave sweep (`LeaveSweepService::completePastLeaves`, run by the scheduled commands and when the admin dashboard, Audit & Amendments or Activity opens) now also turns an undecided `PENDING_CANCELLATION` into `COMPLETED` after its end date. The one such leave in `hrms_db_laravel` (26–28 Dec) becomes `COMPLETED` the first time the sweep runs.
+- **Who is told:** the staff member gets a notice on the dashboard ("Leave Cancellation Approved" or "Leave Cancellation Rejected") and an e-mail with the same subject; the Superadmin and HR Admin get the usual security-log e-mail.
+- **Shown as "Cancelled"** (grey) in the staff leave history, the Leaves tab of Executive Approvals and Audit & Amendments, the details window, Admin History and Team, with a filter option where the list has one. A cancelled leave no longer blocks a new application on the same days and does not count as the one Hajj leave.
+- Files: `app/Services/LeaveCancellationService.php` (new), `Admin\ApprovalController` (approveCancellation, rejectCancellation), two routes `admin.approvals.cancellation.approve|reject`, `ApprovalNotifier::leaveCancellation`, `AdminActionNotifier::leaveCancellationDecided`, `LeaveService` (overlap and Hajj checks), `LeaveSweepService`, and the views named above.
+
+**Rejection message (B41), fixed on request.** On the Approval Hub, rejecting a single leave, claim or activity said "… approved successfully." The request itself was rejected. The page compared the action with `rejected`, but the Reject button sends `Reject` (same in Java, `supervisor_approvals.jsp` line 51). `ApprovalController::index` now accepts both, so the message reads "Leave request rejected successfully." (or Claim, Activity).
+
+Tests: `LeaveCancellationTest` (6, new), `ApprovalModuleTest` and `ChecklistRunTest` (row 8.2) updated; 365 tests pass. Browser check on a temporary copy, 29 Dec: 18 of 18 steps pass (request, tab count, approve with the balance going back, reject, both prompts, badges, phone width, staff history and notices, the Hub reject message).
 
 ## Open questions
 

@@ -135,6 +135,28 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $this->assertDatabaseMissing('users', ['email' => $valid['email']]);
     }
 
+    /** 28 Dec 2026, on request: glosev.com and gmail.com unless .env says otherwise. */
+    public function test_glosev_and_gmail_may_register_and_others_not(): void
+    {
+        $before = [$_ENV['ALLOWED_EMAIL_DOMAINS'] ?? null, $_SERVER['ALLOWED_EMAIL_DOMAINS'] ?? null];
+        unset($_ENV['ALLOWED_EMAIL_DOMAINS'], $_SERVER['ALLOWED_EMAIL_DOMAINS']);
+        config(['hrms.allowed_email_domains' => (require config_path('hrms.php'))['allowed_email_domains']]);
+        [$_ENV['ALLOWED_EMAIL_DOMAINS'], $_SERVER['ALLOWED_EMAIL_DOMAINS']] = $before;
+
+        $form = ['password' => self::PASSWORD, 'confirmPassword' => self::PASSWORD, 'fullName' => 'New Person', 'roleId' => '1', 'departmentId' => '4',
+            'employmentType' => 'Permanent', 'phone' => '0100000000', 'address' => 'Test address'];
+        foreach (['phpunit.new@glosev.com', 'phpunit.new@gmail.com'] as $email) {
+            $this->post('/auth/register', ['email' => $email] + $form)->assertSessionMissing('error');
+            $this->assertDatabaseHas('users', ['email' => $email]);
+            $this->app['auth']->forgetGuards();
+        }
+        foreach (['phpunit.new@yahoo.com', 'phpunit.new@notgmail.com', 'phpunit.new@gmail.com.evil.test'] as $email) {
+            $this->post('/auth/register', ['email' => $email] + $form)->assertSessionHas('error', 'Only @glosev.com or @gmail.com emails are allowed.');
+            $this->assertDatabaseMissing('users', ['email' => $email]);
+        }
+        $this->get('/auth?view=register')->assertOk()->assertSee('data-email-domains="glosev.com,gmail.com"', false);
+    }
+
     public function test_the_register_form_lists_every_password_rule(): void
     {
         $page = $this->get('/auth?view=register')->assertOk()->assertSee('At least 14 characters');

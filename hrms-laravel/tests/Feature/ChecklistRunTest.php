@@ -451,7 +451,7 @@ class ChecklistRunTest extends LocalDatabaseTestCase
             $this->assertTrue(DB::table('notifications')->where('user_id', $this->st->id)->where('type', 'LEAVE_APPROVED')->exists());
             $this->assertTrue(DB::table('notifications')->where('user_id', $this->st->id)->where('type', 'LEAVE_REJECTED')->exists());
 
-            return 'the toast after rejecting still says "approved" (known B41)';
+            $this->as($this->sv)->get(route('approvals.index', ['success' => 'true', 'type' => 'leave', 'action' => 'Reject']))->assertSee('Leave request rejected successfully.'); // B41, fixed 29 Dec 2026
         });
         $this->row('8.3', function () {
             $a = $this->leave($this->st, ['start_date' => $this->day(14), 'end_date' => $this->day(14), 'total_days' => 1]);

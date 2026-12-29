@@ -217,7 +217,7 @@ class AiReview
         }
         if ($late >= 1 || $missed >= 1) {
             $note = $lateRemarks === [] ? '' : ' (e.g., '.implode('; ', $lateRemarks).')';
-            $this->pattern($la, "Punctuality Pattern: $late late arrival(s) after ".M::LATE_AFTER."$note and $missed missed punch(es) across $days logged working days ($present standard on-time days).");
+            $this->pattern($la, "Punctuality Pattern: $late late arrival(s)$note and $missed missed punch(es) across $days logged working days ($present standard on-time days).");
         } elseif ($days > 0) {
             $this->pattern($la, "Punctuality Pattern: Consistent on-time arrival across all $days logged attendance days (0 late arrivals, 0 missed punches).");
         }
@@ -289,15 +289,14 @@ class AiReview
     {
         $days = $f['days'];
         $in = " in $days attendance day".($days === 1 ? '' : 's');
-        $lateAfter = M::LATE_AFTER;
         $period = M::CASH_ADVANCE_RECEIPT_PERIOD;
         $months = $la['months'];
         $strengths = [];
 
         if ($days > 0 && $f['late'] === 0) {
-            $strengths[] = ['Consistent on-time arrival', "0 arrivals after $lateAfter$in"];
+            $strengths[] = ['Consistent on-time arrival', "0 late arrivals$in"];
         } elseif ($days >= M::LOW_CONFIDENCE_DAYS && $f['late'] * 10 <= $days) {
-            $strengths[] = ['Mostly on time', "{$f['late']} arrival(s) after $lateAfter$in"];
+            $strengths[] = ['Mostly on time', "{$f['late']} late arrival(s)$in"];
         }
         if ($days > 0 && $f['missed'] === 0) {
             $strengths[] = ['Complete clock-in and clock-out records', "0 missed punches$in"];
@@ -350,10 +349,10 @@ class AiReview
         if ($f['late'] >= 3 || ($days > 0 && $f['late'] * 10 > $days)) {
             $perMonth = (int) ceil($f['late'] / max(1, count(array_filter($months, fn ($m) => $m['attendanceDays'] > 0))));
             $goal = max(0, $perMonth - 1);
-            $areas[] = ['Late arrivals', "{$f['late']} arrival(s) after $lateAfter$in".$this->peakMonth($months, 'lateArrivals'),
-                $self ? "Plan to clock in by $lateAfter." : 'Ask whether the start time or the commute is the issue.',
-                $self ? "Clock in by $lateAfter: no more than $goal late arrival(s) in the next 30 days (about $perMonth a month now)." : "Follow up: late arrivals next month (about $perMonth a month now).",
-                'Is the '.M::SHIFT_START.' start working, or is something making mornings difficult?'];
+            $areas[] = ['Late arrivals', "{$f['late']} late arrival(s)$in".$this->peakMonth($months, 'lateArrivals'),
+                $self ? 'Plan to clock in within 15 minutes of your shift start.' : 'Ask whether the start time or the commute is the issue.',
+                $self ? "Clock in within 15 minutes of your shift start: no more than $goal late arrival(s) in the next 30 days (about $perMonth a month now)." : "Follow up: late arrivals next month (about $perMonth a month now).",
+                'Is the start time working, or is something making mornings difficult?'];
         }
         if ($la['trend'][0] === 'DECLINING') {
             $areas[] = ['Late arrivals and missed punches rising', $la['trend'][1],
@@ -375,7 +374,7 @@ class AiReview
         if ($self) {
             $actions = array_slice(array_column($areas, 3), 0, 3);
             if (count($actions) < 2 && $days > 0) {
-                $actions[] = "Keep 0 missed punches and clock in by $lateAfter every day for the next 30 days.";
+                $actions[] = "Keep 0 missed punches and clock in within 15 minutes of your shift start every day for the next 30 days.";
             }
             if (count($actions) < 2) {
                 $actions[] = "Upload every cash advance receipt within $period after the use date for the next 30 days.";
