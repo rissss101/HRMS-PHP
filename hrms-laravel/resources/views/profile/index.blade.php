@@ -463,7 +463,7 @@
                 </div>
                 <button type="button" onclick="openAddAssetModal()"
                         class="px-3.5 py-1.5 bg-primary text-white text-xs font-bold rounded-lg hover:bg-primary-container transition-all flex items-center gap-1.5 shadow-sm self-start sm:self-auto">
-                    <span class="material-symbols-outlined text-[16px]">add</span>
+                    <span class="material-symbols-outlined text-[16px] m-hide-phone">add</span>
                     + Add Asset
                 </button>
             </div>
@@ -512,7 +512,7 @@
                 @else
                     <!-- Asset Table -->
                     <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200 text-left text-sm">
+                        <table class="min-w-full divide-y divide-gray-200 text-left text-sm m-cards">
                             <thead class="bg-gray-50 text-gray-700">
                                 <tr>
                                     <th scope="col" class="px-4 py-3 font-semibold">Model Name / Device</th>

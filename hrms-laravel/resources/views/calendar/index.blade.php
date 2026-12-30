@@ -550,6 +550,8 @@
             background: #9ca3af;
         }
     </style>
+    {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
 </head>
 <body class="min-h-screen lg:h-screen w-full lg:w-screen overflow-x-hidden overflow-y-auto lg:overflow-hidden flex flex-col bg-gray-50 text-gray-900 font-sans antialiased select-none">
 

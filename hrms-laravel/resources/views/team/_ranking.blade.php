@@ -84,7 +84,7 @@
             </button>
         </div>
         <div class="overflow-x-auto max-h-[28rem] overflow-y-auto">
-            <table class="w-full text-left border-collapse">
+            <table class="w-full text-left border-collapse m-cards">
                 <thead class="sticky top-0"><tr id="rankingDetailHead" class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary"></tr></thead>
                 <tbody id="rankingDetailBody" class="divide-y divide-outline-variant text-sm text-on-surface"></tbody>
                 <tfoot id="rankingDetailFoot" class="border-t-2 border-outline-variant text-sm font-semibold text-on-surface"></tfoot>

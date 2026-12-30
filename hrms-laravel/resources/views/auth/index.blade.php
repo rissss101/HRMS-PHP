@@ -40,6 +40,8 @@
 
         <link rel="stylesheet"
               href="{{ asset('assets/css/style.css') }}" />
+    {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
     </head>
 
 

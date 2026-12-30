@@ -172,12 +172,12 @@
                     </div>
 
                     <div class="flex-1 overflow-x-auto bg-white">
-                        <table id="personalHistoryTable" class="w-full text-left border-collapse text-sm">
+                        <table id="personalHistoryTable" class="w-full text-left border-collapse text-sm m-cards">
                             <thead>
                                 <tr class="border-b border-outline-variant bg-surface-container-lowest text-secondary font-medium">
                                     <th class="py-3 px-4 w-12 text-center text-[13px] tracking-wide uppercase">ID</th>
                                     <th class="py-3 px-4 text-[13px] tracking-wide uppercase">Category</th>
-                                    <th class="py-3 px-4 text-[13px] tracking-wide uppercase">Activity Title</th>
+                                    <th class="py-3 px-4 text-[13px] tracking-wide uppercase" data-m="title">Activity Title</th>
                                     <th class="py-3 px-4 text-[13px] tracking-wide uppercase whitespace-nowrap">Date & Time</th>
                                     <th class="py-3 px-4 text-[13px] tracking-wide uppercase text-center w-24">Status</th>
                                 </tr>

@@ -84,7 +84,7 @@
         </div>
 
         <div class="overflow-x-auto">
-            <table class="w-full" id="userTable">
+            <table class="w-full m-cards" id="userTable">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
                         <th class="adm-th">Employee</th>
@@ -92,7 +92,7 @@
                         <th class="adm-th">Department</th>
                         <th class="adm-th">Hire date</th>
                         <th class="adm-th">Status</th>
-                        <th class="adm-th text-right">{{ $isSuperAdmin ? 'Actions' : '' }}</th>
+                        <th class="adm-th text-right" data-m="actions">{{ $isSuperAdmin ? 'Actions' : '' }}</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100">

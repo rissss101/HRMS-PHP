@@ -61,7 +61,7 @@
         </div>
         @else
         <div class="overflow-x-auto">
-            <table class="w-full">
+            <table class="w-full m-cards">
                 <thead class="bg-gray-50 border-b border-gray-200">
                     <tr>
                         <th class="adm-th">Applicant</th>

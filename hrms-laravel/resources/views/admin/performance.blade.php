@@ -259,10 +259,10 @@
                 <span id="tableCount" class="text-[11px] text-gray-500"></span>
             </div>
             <div class="overflow-x-auto">
-                <table id="performanceTable" class="min-w-full text-sm">
+                <table id="performanceTable" class="min-w-full text-sm m-cards">
                     <thead class="bg-gray-50 text-[11px] uppercase tracking-wider text-gray-500 border-b border-gray-200">
                         <tr>
-                            <th class="px-4 py-2.5 text-left font-semibold text-gray-900">#</th>
+                            <th class="px-4 py-2.5 text-left font-semibold text-gray-900" data-m="hide">#</th>
                             <th class="px-4 py-2.5 text-left font-semibold text-gray-900">Employee</th>
                             <th class="px-4 py-2.5 text-left font-semibold text-gray-900">Department</th>
                             <th class="px-4 py-2.5 text-right font-semibold text-gray-900">OT Hours</th>
@@ -780,7 +780,7 @@
             top.classList.remove('hidden');
         }
 
-        performanceBarChart = new Chart(document.getElementById('performanceBarChart').getContext('2d'), {
+        var barConfig = {
             type: 'bar',
             data: {
                 labels: rows.map(function (r) { return r.extra ? [r.base, r.extra] : r.name; }),
@@ -832,7 +832,26 @@
                     }
                 }
             }
-        });
+        };
+        // Phones only (new on request, 29 Dec 2026): bars drawn sideways, so the names sit in a column on the left instead of
+        // overlapping under the chart; the box grows with the number of people. The desktop chart above is unchanged.
+        var barBox = document.getElementById('barChartBox');
+        if (window.matchMedia && window.matchMedia('(max-width: 767px)').matches) {
+            var ds = barConfig.data.datasets[0], sc = barConfig.options.scales;
+            barConfig.options.indexAxis = 'y';
+            ds.borderRadius = { topRight: 4, bottomRight: 4 };
+            ds.borderSkipped = 'left';
+            ds.maxBarThickness = 28;
+            barConfig.options.scales = {
+                y: { grid: { display: false }, ticks: { autoSkip: false, font: { size: 11 } } },
+                x: { beginAtZero: true, position: 'top', title: sc.y.title, grid: sc.y.grid, ticks: sc.y.ticks }
+            };
+            barConfig.options.plugins.tooltip.callbacks.label = function (context) {
+                return ' Total ' + categoryLabel + ' (' + periodLabel + '): ' + formatChartValue(context.parsed.x, unit);
+            };
+            barBox.style.height = Math.max(240, rows.length * 44 + 80) + 'px';
+        }
+        performanceBarChart = new Chart(document.getElementById('performanceBarChart').getContext('2d'), barConfig);
     }
 
     // ── Task 1: Supporting Data Table (Normalized to dark text-gray-900) ──────

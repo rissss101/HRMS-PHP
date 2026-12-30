@@ -26,7 +26,7 @@
         <h1 class="font-display-lg text-display-lg text-on-surface tracking-tight leading-tight mb-xs">
             Good {{ $greeting }}, {{ $firstName }}!
         </h1>
-        <p class="font-body-lg text-body-lg text-secondary flex items-center gap-sm flex-wrap">
+        <p class="font-body-lg text-body-lg text-secondary flex items-center gap-sm flex-wrap m-inline">
             {{ $todayStr }}
             <span class="mx-xs">&middot;</span>
             {{ $userDept }} Department
@@ -434,7 +434,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" aria-label="Activity list table">
+                <table class="w-full text-left border-collapse m-cards" aria-label="Activity list table">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant">
                             <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider">Name</th>

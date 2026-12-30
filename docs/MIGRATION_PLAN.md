@@ -2020,6 +2020,20 @@ Tests: `OnboardingGateTest` (6) and one in `ProfileModuleTest`.
 
 Tests: `LeaveCancellationTest` (6, new), `ApprovalModuleTest` and `ChecklistRunTest` (row 8.2) updated; 365 tests pass. Browser check on a temporary copy, 29 Dec: 18 of 18 steps pass (request, tab count, approve with the balance going back, reject, both prompts, badges, phone width, staff history and notices, the Hub reject message).
 
+## Phone layout (29 December 2026)
+
+New on request, after the phone audit in `docs/MOBILE_VIEW_AUDIT.md`. **Desktop is unchanged by rule:** every new style sits inside `@media (max-width: 767px)` (the width where the sidebar becomes a slide-in menu), and the new script only adds attributes and classes, or acts only when that media query matches. Not in Java; no database change, no route change.
+
+- **`public/assets/css/mobile.css`** (new), linked from both layouts and from the standalone pages (sign-up/login, onboarding, admin login, staff calendar).
+- **`public/assets/js/mobile-tables.js`** (new), loaded by both layouts. It copies each table's column headings into its cells (`data-label`) and watches for rows added later by AJAX.
+- **Tables as cards (`table.m-cards`):** on a phone each row becomes a card. The first column is the card title, the other columns are "LABEL ··· value" lines, and the buttons sit in one row at the bottom. A heading can set `data-m="title|actions|hide|stack|nowrap"`. Used on Leave and Claims history, Activity, the dashboard absences, the HR directory, Finance Payouts, Team (5 tables and the ranking), My Profile assets, Account Activations, Manage Leave, Staff Leave Quota, Reporting Structure, Audit & Amendments and Executive Approvals (8 tables), Performance, Upload Payslips and User Management. Elements hidden with `.hidden` stay hidden.
+- **Global History (`table.m-slim`):** too many columns for cards, so on a phone it keeps the table with fewer columns (ID, department, remarks, location, hours and so on are dropped) and dates and status never wrap.
+- **Attendance:** on a phone the history shows 15 cards, then "Show more (N more)". The PDF export still includes every row (the cards are hidden with a class, not with `style.display`, which `pdf-utils.js` skips).
+- **Everywhere on a phone:** input boxes use 16px text (iPhones no longer zoom in on tap), drop-downs and buttons are at least 40px tall, and the Export/Filter bars wrap instead of running off screen.
+- **Single pages:** the Performance bar chart lies on its side on a phone; the Finance and Approvals tab bars scroll in one line; the admin e-mail banner shows "No security e-mails yet." on a phone; `admin/leave-balance` gets the viewport tag it lacked; the sign-up hint is one sentence; Who's In names wrap to 2 lines instead of being cut.
+- **Not changed:** "+ + Add Asset" on My Profile still shows two plus signs on desktop (the phone hides the extra icon). Changing it on desktop was outside this task.
+- **Checked:** every page photographed at 390 × 844 before and after, and at 1366 × 900 with the code before (`git archive HEAD`) and after, compared pixel by pixel: 87 of 95 identical; the 8 others differ only in parts that move by themselves (clocks, the authenticator QR code, the map, an animated dot) and, on Login, the browser's saved-password fill in the "before" run. 371 tests pass.
+
 ## Open questions
 
 | # | Question | Suggested answer |

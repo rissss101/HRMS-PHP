@@ -60,10 +60,10 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table class="w-full border-collapse text-left" aria-label="Employee directory table">
+                <table class="w-full border-collapse text-left m-cards" aria-label="Employee directory table">
                     <thead>
                         <tr class="border-b border-outline-variant bg-surface-container">
-                            <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider">#</th>
+                            <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider" data-m="hide">#</th>
                             <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider">Full Name</th>
                             <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider">Department</th>
                             <th class="py-sm px-md font-label-sm text-label-sm text-secondary uppercase tracking-wider">Role</th>
@@ -378,10 +378,10 @@
                     </div>
 
                     <div class="overflow-x-auto border border-gray-100 rounded-lg">
-                        <table class="w-full border-collapse text-left text-xs" aria-label="Assigned equipment subtable">
+                        <table class="w-full border-collapse text-left text-xs m-cards" aria-label="Assigned equipment subtable">
                             <thead>
                                 <tr class="bg-gray-50 border-b border-gray-200 text-gray-600">
-                                    <th class="py-2.5 px-3 font-semibold uppercase tracking-wider">#</th>
+                                    <th class="py-2.5 px-3 font-semibold uppercase tracking-wider" data-m="hide">#</th>
                                     <th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Asset Type / Model</th>
                                     <th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Serial Number / Asset Tag</th>
                                     <th class="py-2.5 px-3 font-semibold uppercase tracking-wider">Date Issued</th>

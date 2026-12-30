@@ -132,7 +132,7 @@
 
                 <!-- Employee Roster Table -->
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left" id="rosterTable">
+                    <table class="w-full text-left m-cards" id="rosterTable">
                         <thead>
                             <tr class="bg-gray-50 border-b border-gray-100">
                                 <th class="px-5 py-3.5 w-16 text-center">
@@ -153,7 +153,7 @@
                                         </select>
                                     </div>
                                 </th>
-                                <th class="px-5 py-3.5 text-xs font-semibold text-gray-400 uppercase tracking-wide">File Upload</th>
+                                <th class="px-5 py-3.5 text-xs font-semibold text-gray-400 uppercase tracking-wide" data-m="stack">File Upload</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y divide-gray-100">

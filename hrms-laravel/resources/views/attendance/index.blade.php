@@ -531,7 +531,7 @@
             </div>
 
             <!-- Mobile: one card per record (the wide table below is for tablets and desktops) -->
-            <div class="md:hidden divide-y divide-gray-100" id="attendanceCards">
+            <div class="md:hidden divide-y divide-gray-100" id="attendanceCards" data-m-more="15">
                 
                     @if ($attendanceHistory->isEmpty())
                         <div class="px-4 py-10 text-center text-gray-400">

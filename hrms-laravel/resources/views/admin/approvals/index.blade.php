@@ -136,7 +136,7 @@
     <!-- Status Filter Bar -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
         <span class="text-xs font-bold uppercase tracking-wider text-gray-500">Adjudication Pipeline</span>
-        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+        <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 m-flex-wrap">
             <span class="text-xs font-semibold text-gray-400 uppercase tracking-wider mr-1">Status:</span>
             @foreach ($filters as [$code, $label, $activeClass])
                 <a href="{{ route('admin.approvals.index', ['category' => $category, 'status' => $code]) }}" data-status-link="{{ $code }}"
@@ -148,7 +148,7 @@
     </div>
 
     <!-- Horizontal Scrollable Interactive Metric Cards Navigation Tabs -->
-    <div class="flex overflow-x-auto gap-4 pb-4 mb-6 border-b border-gray-200" role="tablist">
+    <div class="flex overflow-x-auto gap-4 pb-4 mb-6 border-b border-gray-200 m-grid-2" role="tablist">
         @foreach ($tabs as [$key, $title, $count, $sub, $path])
         <button type="button" onclick="switchCategory('{{ $key }}')" id="tab-{{ $key }}"
                 class="flex-shrink-0 w-48 p-4 text-left {{ $key === 'attendance' ? 'border-2 rounded-xl transition-all duration-200 border-primary bg-red-50 shadow-sm cursor-pointer' : 'border border-gray-200 rounded-xl bg-white hover:border-red-300 hover:shadow-md transition-all duration-200 group cursor-pointer' }}">
@@ -181,7 +181,7 @@
                 </div>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="w-full text-left m-cards">
                         <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
                             <tr>
                                 <th class="px-5 py-3.5">Staff Name</th>
@@ -233,7 +233,7 @@
                 </div>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="w-full text-left m-cards">
                         <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
                             <tr>
                                 <th class="px-5 py-3.5">Employee Name</th>
@@ -368,7 +368,7 @@
             @else
                 <div class="overflow-x-auto">
                     {{-- Changed on request (28 Dec 2026): route, remarks and receipt are only in View Details, one line of facts per column --}}
-                    <table class="w-full text-left whitespace-nowrap">
+                    <table class="w-full text-left whitespace-nowrap m-cards">
                         <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
                                 <th class="adm-th !pr-3">Applicant</th>
@@ -446,7 +446,7 @@
             @else
                 <div class="overflow-x-auto">
                     {{-- Changed on request (28 Dec 2026), like the claims list: remarks and MC slip are only in View Details --}}
-                    <table class="w-full text-left whitespace-nowrap">
+                    <table class="w-full text-left whitespace-nowrap m-cards">
                         <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
                                 <th class="adm-th !pr-3">Applicant</th>
@@ -535,7 +535,7 @@
                 </div>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left whitespace-nowrap">
+                    <table class="w-full text-left whitespace-nowrap m-cards">
                         <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
                                 <th class="adm-th !pr-3">Applicant</th>
@@ -613,7 +613,7 @@
             @else
                 <div class="overflow-x-auto">
                     {{-- Changed on request (28 Dec 2026), like the claims list: client, time and details are only in View Details --}}
-                    <table class="w-full text-left whitespace-nowrap">
+                    <table class="w-full text-left whitespace-nowrap m-cards">
                         <thead class="bg-gray-50 border-b border-gray-200">
                             <tr>
                                 <th class="adm-th !pr-3">Applicant</th>
@@ -704,7 +704,7 @@
                 {!! $emptyCard('red', 'verified_user', 'statutory change requests', 'There are no employee statutory change requests matching status') !!}
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="w-full text-left m-cards">
                         <thead class="bg-gray-50 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100">
                             <tr>
                                 <th class="px-4 py-3">Employee</th>
@@ -784,7 +784,7 @@
                 {!! $emptyCard('red', 'account_balance', 'bank detail amendment requests', 'There are no employee bank detail amendment requests matching status') !!}
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="w-full text-left m-cards">
                         <thead class="bg-gray-50 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100">
                             <tr>
                                 <th class="px-4 py-3">Employee</th>

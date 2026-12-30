@@ -37,6 +37,8 @@
         /* Soft red glow on submit button hover */
         .btn-primary:hover { box-shadow: 0 4px 20px rgba(183,19,26,0.25); }
     </style>
+    {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
 </head>
 <body class="min-h-screen bg-slate-50 flex items-center justify-center p-4">
 

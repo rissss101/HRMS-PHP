@@ -50,7 +50,7 @@
                 <div class="py-8 text-center"><p class="text-sm font-bold text-gray-900">No manual adjustments yet</p></div>
             @else
                 <div class="overflow-x-auto">
-                    <table class="w-full text-left">
+                    <table class="w-full text-left m-cards">
                         <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
                             <tr>
                                 <th class="px-5 py-3.5">When</th>
@@ -89,7 +89,7 @@
         <div class="py-12 text-center"><p class="text-sm font-bold text-gray-900">No staff match</p></div>
     @else
         <div class="overflow-x-auto">
-            <table class="w-full text-left">
+            <table class="w-full text-left m-cards">
                 <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase border-b border-gray-100">
                     <tr>
                         <th class="px-5 py-3.5">Staff</th>

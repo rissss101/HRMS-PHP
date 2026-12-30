@@ -812,7 +812,7 @@
                         Overview of all submitted claims and their approval status.
                     </p>
                 </div>
-                <div class="flex items-center gap-xs">
+                <div class="flex items-center gap-xs m-toolbar">
                     <button type="button" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-semibold py-1 px-3 rounded inline-flex items-center" onclick="exportPersonalPdf('Claim')">Export to PDF</button>
                     <span class="font-body-sm text-body-sm text-secondary ml-1">Filter:</span>
                     <select id="claimStatusFilter"
@@ -836,7 +836,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table id="personalHistoryTable" class="w-full text-left border-collapse">
+                <table id="personalHistoryTable" class="w-full text-left border-collapse m-cards">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Type</th>

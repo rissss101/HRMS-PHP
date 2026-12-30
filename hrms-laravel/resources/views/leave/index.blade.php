@@ -240,7 +240,7 @@
                     <h2 id="historyHeading" class="font-headline-md text-headline-md text-on-surface">Leave History</h2>
                     <p class="font-body-md text-body-md text-secondary mt-[2px]">Overview of submitted leave applications and current stages.</p>
                 </div>
-                <div class="flex items-center gap-xs">
+                <div class="flex items-center gap-xs m-toolbar">
                     <button type="button" class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 border border-gray-300 font-semibold py-1 px-3 rounded inline-flex items-center" onclick="exportPersonalPdf('Leave')">Export to PDF</button>
                     <span class="font-body-sm text-body-sm text-secondary ml-1">Filter:</span>
                     <select id="statusFilter" class="appearance-none pr-8 text-body-sm font-body-sm bg-surface-container-lowest border border-outline-variant rounded-lg px-sm py-[6px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary">
@@ -256,7 +256,7 @@
             </div>
 
             <div class="overflow-x-auto">
-                <table id="personalHistoryTable" class="w-full text-left border-collapse">
+                <table id="personalHistoryTable" class="w-full text-left border-collapse m-cards">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Leave Type</th>

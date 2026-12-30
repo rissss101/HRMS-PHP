@@ -52,7 +52,7 @@
     </div>
 
     <!-- KPI SUMMARY METRICS -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 m-grid-2">
         @foreach ([
             ['Total Pending Payout', 'bg-red-50 text-primary', 'account_balance_wallet', 'RM '.$money($totalPendingAmount), $totalOwed > 0 ? 'Not counted: '.$rm($totalOwed).' that staff have to return' : 'Approved claims waiting for bank disbursement'],
             ['Pending Claims', 'bg-amber-50 text-amber-700', 'pending_actions', $totalPendingClaimsCount, 'Approved claims and cash advances'],
@@ -71,7 +71,7 @@
     </div>
 
     <!-- TABS: PENDING PAYOUTS vs RECENT TRANSACTIONS -->
-    <div class="flex border-b border-gray-200 gap-6 text-sm font-semibold">
+    <div class="flex border-b border-gray-200 gap-6 text-sm font-semibold m-tabs">
         <button type="button" id="tabPendingPayouts" onclick="switchMainTab('pending')" class="pb-3 border-b-2 border-primary text-primary flex items-center gap-2">
             <span class="material-symbols-outlined text-lg">hourglass_top</span>
             Pending Staff Payouts
@@ -105,7 +105,7 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm" id="staffTable">
+                <table class="w-full text-left text-sm m-cards" id="staffTable">
                     <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="py-3.5 px-6">Employee Name</th>
@@ -197,7 +197,7 @@
                 <span class="text-xs text-gray-500" id="claimListingCount">Loading claims...</span>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm" id="claimsTable">
+                <table class="w-full text-left text-sm m-cards" id="claimsTable">
                     <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="py-3 px-4 w-10 text-center"></th>
@@ -259,7 +259,7 @@
                 <p class="text-xs text-gray-500">Audit trail of completed payouts with attached bank transfer slips and itemized claims</p>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-left text-sm m-cards">
                     <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="py-3.5 px-6">Transaction Ref</th>
@@ -316,7 +316,7 @@
                 <p class="text-xs text-gray-500">Approved claims whose payment Finance has blocked. Blocking is final: these claims will not be paid. The staff member sees the remark.</p>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left text-sm" id="blockedTable">
+                <table class="w-full text-left text-sm m-cards" id="blockedTable">
                     <thead class="bg-gray-50 text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">
                         <tr>
                             <th class="py-3.5 px-6">Claim</th>

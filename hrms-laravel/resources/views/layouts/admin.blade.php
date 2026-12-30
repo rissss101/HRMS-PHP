@@ -70,6 +70,9 @@
             .adm-avatar { @apply w-9 h-9 rounded-full bg-red-50 text-primary flex items-center justify-center text-xs font-bold flex-shrink-0; }
         }
     </style>
+    {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
+    <script src="{{ asset('assets/js/mobile-tables.js') }}" defer></script>
     @stack('head')
 </head>
 <body class="bg-gray-50 text-gray-900 flex h-screen overflow-hidden antialiased">

@@ -206,18 +206,18 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table id="tbl-global-leave" class="w-full text-left border-collapse text-sm">
+                <table id="tbl-global-leave" class="w-full text-left border-collapse text-sm m-slim">
                     <thead>
                         <tr class="bg-gray-100 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-600">
-                            <th class="py-3 px-4">Staff ID</th>
+                            <th class="py-3 px-4" data-m="hide">Staff ID</th>
                             <th class="py-3 px-4">Employee Name</th>
-                            <th class="py-3 px-4">Department</th>
+                            <th class="py-3 px-4" data-m="hide">Department</th>
                             <th class="py-3 px-4">Leave Type</th>
-                            <th class="py-3 px-4">Start Date</th>
-                            <th class="py-3 px-4">End Date</th>
-                            <th class="py-3 px-4 text-center">Days</th>
-                            <th class="py-3 px-4">Remarks</th>
-                            <th class="py-3 px-4 text-center">Status</th>
+                            <th data-m="nowrap" class="py-3 px-4">Start Date</th>
+                            <th class="py-3 px-4" data-m="hide">End Date</th>
+                            <th class="py-3 px-4 text-center" data-m="hide">Days</th>
+                            <th class="py-3 px-4" data-m="hide">Remarks</th>
+                            <th data-m="nowrap" class="py-3 px-4 text-center">Status</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 text-gray-700">
@@ -268,17 +268,17 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table id="tbl-global-claim" class="w-full text-left border-collapse text-sm">
+                <table id="tbl-global-claim" class="w-full text-left border-collapse text-sm m-slim">
                     <thead>
                         <tr class="bg-gray-100 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-600">
-                            <th class="py-3 px-4">Staff ID</th>
+                            <th class="py-3 px-4" data-m="hide">Staff ID</th>
                             <th class="py-3 px-4">Employee Name</th>
-                            <th class="py-3 px-4">Department</th>
+                            <th class="py-3 px-4" data-m="hide">Department</th>
                             <th class="py-3 px-4">Claim Type</th>
-                            <th class="py-3 px-4">Claim Date</th>
-                            <th class="py-3 px-4 text-right">Claim Amount (RM)</th>
-                            <th class="py-3 px-4">Remarks / Route</th>
-                            <th class="py-3 px-4 text-center">Status</th>
+                            <th data-m="nowrap" class="py-3 px-4">Claim Date</th>
+                            <th data-m="nowrap" class="py-3 px-4 text-right">Claim Amount (RM)</th>
+                            <th class="py-3 px-4" data-m="hide">Remarks / Route</th>
+                            <th data-m="nowrap" class="py-3 px-4 text-center">Status</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 text-gray-700">
@@ -331,18 +331,18 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table id="tbl-global-activity" class="w-full text-left border-collapse text-sm">
+                <table id="tbl-global-activity" class="w-full text-left border-collapse text-sm m-slim">
                     <thead>
                         <tr class="bg-gray-100 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-600">
-                            <th class="py-3 px-4">Staff ID</th>
+                            <th class="py-3 px-4" data-m="hide">Staff ID</th>
                             <th class="py-3 px-4">Employee Name</th>
-                            <th class="py-3 px-4">Department</th>
-                            <th class="py-3 px-4">Category</th>
+                            <th class="py-3 px-4" data-m="hide">Department</th>
+                            <th class="py-3 px-4" data-m="hide">Category</th>
                             <th class="py-3 px-4">Activity Name</th>
-                            <th class="py-3 px-4">Activity Date</th>
-                            <th class="py-3 px-4">Time</th>
-                            <th class="py-3 px-4">Location / Client</th>
-                            <th class="py-3 px-4 text-center">Status</th>
+                            <th data-m="nowrap" class="py-3 px-4">Activity Date</th>
+                            <th class="py-3 px-4" data-m="hide">Time</th>
+                            <th class="py-3 px-4" data-m="hide">Location / Client</th>
+                            <th data-m="nowrap" class="py-3 px-4 text-center">Status</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 text-gray-700">
@@ -396,21 +396,21 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table id="tbl-global-attendance" class="w-full text-left border-collapse text-sm">
+                <table id="tbl-global-attendance" class="w-full text-left border-collapse text-sm m-slim">
                     <thead>
                         <tr class="bg-gray-100 border-b border-gray-200 text-[11px] font-bold uppercase tracking-wider text-gray-600">
-                            <th class="py-3 px-4">Staff ID</th>
+                            <th class="py-3 px-4" data-m="hide">Staff ID</th>
                             <th class="py-3 px-4">Employee Name</th>
-                            <th class="py-3 px-4">Department</th>
-                            <th class="py-3 px-4">Date</th>
-                            <th class="py-3 px-4">Work Mode</th>
+                            <th class="py-3 px-4" data-m="hide">Department</th>
+                            <th data-m="nowrap" class="py-3 px-4">Date</th>
+                            <th class="py-3 px-4" data-m="hide">Work Mode</th>
                             <th class="py-3 px-4">Punch In</th>
                             <th class="py-3 px-4">Punch Out</th>
-                            <th class="py-3 px-4 text-center">Hours</th>
-                            <th class="py-3 px-4 text-center">Total Overtime</th>
-                            <th class="py-3 px-4 text-center">Status</th>
-                            <th class="py-3 px-4">Location</th>
-                            <th class="py-3 px-4">Remarks</th>
+                            <th class="py-3 px-4 text-center" data-m="hide">Hours</th>
+                            <th class="py-3 px-4 text-center" data-m="hide">Total Overtime</th>
+                            <th data-m="nowrap" class="py-3 px-4 text-center">Status</th>
+                            <th class="py-3 px-4" data-m="hide">Location</th>
+                            <th class="py-3 px-4" data-m="hide">Remarks</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-200 text-gray-700">

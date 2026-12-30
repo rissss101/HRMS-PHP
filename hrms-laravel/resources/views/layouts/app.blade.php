@@ -13,6 +13,9 @@
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <script src="{{ asset('assets/js/tailwind-config.js') }}"></script>
     <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}" />
+    {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
+    <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
+    <script src="{{ asset('assets/js/mobile-tables.js') }}" defer></script>
     @stack('head')
 </head>
 <body class="bg-surface-container-low text-on-surface font-body-lg antialiased">

@@ -185,7 +185,7 @@
                                 {{ $s['full_name'] !== null && $s['full_name'] !== '' ? mb_strtoupper(mb_substr($s['full_name'], 0, 1)) : '?' }}
                             </div>
                             <div class="min-w-0 flex-1">
-                                <p class="font-body-lg text-body-lg font-semibold text-on-surface truncate">{{ $s['full_name'] }}</p>
+                                <p class="font-body-lg text-body-lg font-semibold text-on-surface truncate m-clamp-2">{{ $s['full_name'] }}</p>
                                 <p class="font-label-sm text-label-sm text-secondary truncate">{{ $s['role_name'] }}</p>
                             </div>
                             <div class="text-right shrink-0 max-w-[45%]">
@@ -502,7 +502,7 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" id="tbl-members">
+                <table class="w-full text-left border-collapse m-cards" id="tbl-members">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Name</th>
@@ -512,7 +512,7 @@
                             <th class="py-[14px] px-lg">Email</th>
                             <th class="py-[14px] px-lg">Hire Date</th>
                             @if ($showAiPanel)
-                                <th class="py-[14px] px-lg text-right">AI Analytics</th>
+                                <th class="py-[14px] px-lg text-right" data-m="actions">AI Analytics</th>
                             @endif
                         </tr>
                     </thead>
@@ -584,7 +584,7 @@
                 </a>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" id="tbl-leaves">
+                <table class="w-full text-left border-collapse m-cards" id="tbl-leaves">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Employee</th>
@@ -592,7 +592,7 @@
                             <th class="py-[14px] px-lg">Date Range</th>
                             <th class="py-[14px] px-lg text-center">Days</th>
                             <th class="py-[14px] px-lg text-center">Status</th>
-                            <th class="py-[14px] px-lg text-right">Details</th>
+                            <th class="py-[14px] px-lg text-right" data-m="actions">Details</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-outline-variant text-body-md font-body-md text-on-surface">
@@ -664,7 +664,7 @@
                 </a>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" id="tbl-claims">
+                <table class="w-full text-left border-collapse m-cards" id="tbl-claims">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Employee</th>
@@ -672,7 +672,7 @@
                             <th class="py-[14px] px-lg">Type</th>
                             <th class="py-[14px] px-lg text-right">Amount (MYR)</th>
                             <th class="py-[14px] px-lg text-center">Status</th>
-                            <th class="py-[14px] px-lg text-right">Details</th>
+                            <th class="py-[14px] px-lg text-right" data-m="actions">Details</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-outline-variant text-body-md font-body-md text-on-surface">
@@ -749,7 +749,7 @@
                 </a>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" id="tbl-activities">
+                <table class="w-full text-left border-collapse m-cards" id="tbl-activities">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Employee</th>
@@ -758,7 +758,7 @@
                             <th class="py-[14px] px-lg">Date</th>
                             <th class="py-[14px] px-lg">Time</th>
                             <th class="py-[14px] px-lg text-center">Status</th>
-                            <th class="py-[14px] px-lg text-right">Details</th>
+                            <th class="py-[14px] px-lg text-right" data-m="actions">Details</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-outline-variant text-body-md font-body-md text-on-surface">
@@ -827,7 +827,7 @@
                 </div>
             </div>
             <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse" id="tbl-attendance">
+                <table class="w-full text-left border-collapse m-cards" id="tbl-attendance">
                     <thead>
                         <tr class="bg-surface-container border-b border-outline-variant text-[11px] font-bold uppercase tracking-wider text-secondary">
                             <th class="py-[14px] px-lg">Employee</th>

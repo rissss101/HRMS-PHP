@@ -70,7 +70,7 @@
         </div>
 
         <div class="overflow-x-auto">
-            <table class="w-full table-fixed min-w-[900px]" id="structTable">
+            <table class="w-full table-fixed min-w-[900px] m-cards" id="structTable">
                 <colgroup>
                     <col class="w-[25%]" />
                     <col class="w-[11%]" />
