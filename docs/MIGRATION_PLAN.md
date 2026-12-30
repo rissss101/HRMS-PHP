@@ -2034,6 +2034,30 @@ New on request, after the phone audit in `docs/MOBILE_VIEW_AUDIT.md`. **Desktop 
 - **Not changed:** "+ + Add Asset" on My Profile still shows two plus signs on desktop (the phone hides the extra icon). Changing it on desktop was outside this task.
 - **Checked:** every page photographed at 390 × 844 before and after, and at 1366 × 900 with the code before (`git archive HEAD`) and after, compared pixel by pixel: 87 of 95 identical; the 8 others differ only in parts that move by themselves (clocks, the authenticator QR code, the map, an animated dot) and, on Login, the browser's saved-password fill in the "before" run. 371 tests pass.
 
+## One account per browser, and the stale-tab guard (30 December 2026)
+
+**Changed on request.** The user signed in as Finance, CEO and Superadmin in tabs of one browser, locally and on the live site. The CEO's menu showed admin links, and a tab kept showing the account it was opened with after another tab signed in as someone else. Cause: a browser holds one session for all its tabs; the session held a staff login and an admin login side by side, and the staff menu showed admin links whenever any admin was signed in. The user asked for the behaviour of large business web apps instead: one account per browser, a menu built only from that account, and tabs that notice a change.
+
+1. **The menu follows the signed-in account only** (`partials/sidebar.blade.php`). Global History and Performance Summary appear on the staff menu only when the staff account itself is a Superadmin (staff login), never because an admin is signed in elsewhere in the browser.
+2. **Signing in replaces the other login** (`AuthController::signIn`, `Admin\AuthController::confirmAuthenticator`). A staff sign-in ends an admin login in that browser and the other way round. Admin **Log Out** now ends the whole session (it used to keep a staff login). Someone who needs a staff and an admin account at the same time uses two browser profiles.
+3. **Stale tabs:**
+   - Every sign-in issues a new form token.
+   - **Server:** Laravel 13 accepts forms and requests from the site's own pages without checking the token (`Sec-Fetch-Site: same-origin`). `app/Http/Middleware/PreventStaleTabRequests.php` takes the place of Laravel's `PreventRequestForgery` in the web group. A request that carries a token must carry the current one; a request without a token is judged as before. All forms send `@csrf`, and the four script POSTs (Finance payout and block, the two notification calls) send `X-CSRF-TOKEN`.
+   - **Refused request (HTTP 419, `bootstrap/app.php`):** nothing is saved. A form lands on the current account's dashboard (staff or admin) with "Nothing was saved. This page was out of date because the account in this browser changed in another tab or window. You are now signed in as NAME. Please check and try again." A script gets the same message as JSON (`success: false`, `stale: true`). Signed out: the login page with "Your session has expired. Please try again." as before.
+   - **Browser:** `partials/session-guard.blade.php`, included by both layouts, the onboarding page and `admin/leave-balance`, marks each signed-in page with a marker of its account (an HMAC, not the id). `public/assets/js/session-guard.js` asks `GET /session/identity` (`SessionIdentityController`, `App\Services\SessionIdentity`) which account is signed in whenever the user returns to the tab. If it differs, a notice covers the page and the page behind takes no clicks or keys:
+     - account changed: "You switched account in another tab … now signed in as NAME", button **Go to my dashboard**;
+     - signed out: "You signed out in another tab", button **Go to sign in**.
+
+     Signed-out pages carry no marker.
+- No database change, no `.env` change. Nothing changes on screen unless the account changed in another tab.
+- Tests: `OneAccountPerBrowserTest` (8, new). `LoginModuleTest::test_admin_login_and_logout_keeps_separate_staff_login` became `test_admin_login_replaces_the_staff_login_and_logout_ends_both`. 379 tests pass.
+- **Browser check** on a temporary copy, 30 Dec: 20 of 20 steps pass:
+  - Finance and CEO in two tabs: the notice names the CEO, and there is no notice when nothing changed.
+  - A stale form and a stale script request are refused, and the CEO stays signed in.
+  - An admin sign-in ends the CEO login; the notice's button leads to the admin dashboard.
+  - Sign-out in another tab shows the signed-out notice.
+  - No script errors.
+
 ## Open questions
 
 | # | Question | Suggested answer |

@@ -28,6 +28,9 @@ Route::controller(\App\Http\Controllers\CalendarController::class)->group(functi
     Route::get('/api/calendar/absences', 'absences')->name('calendar.absences');
 });
 
+// New on request (2026-12-30): which account this browser is signed in as, for the stale-tab check (session-guard.js).
+Route::get('/session/identity', [\App\Http\Controllers\SessionIdentityController::class, 'show'])->name('session.identity');
+
 // Module 1: staff login (Java: AuthController, auth.jsp)
 Route::controller(AuthController::class)->group(function () {
     Route::get('/auth', 'show')->name('login');

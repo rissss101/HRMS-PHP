@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\SessionIdentityController;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -38,7 +39,9 @@ class EnsureOnboarded
         $controller = $route?->getControllerClass();
         $method = $route?->getActionMethod();
 
-        if ($controller === OnboardingController::class || ($method === 'logout' && in_array($controller, [AuthController::class, AdminAuthController::class], true))) {
+        // The stale-tab check (2026-12-30) only reads which account is signed in; the onboarding page uses it too.
+        if ($controller === OnboardingController::class || $controller === SessionIdentityController::class
+            || ($method === 'logout' && in_array($controller, [AuthController::class, AdminAuthController::class], true))) {
             return $next($request);
         }
 

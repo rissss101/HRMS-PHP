@@ -114,8 +114,14 @@ class AuthController extends Controller
 
     private function signIn(Request $request, User $user): RedirectResponse
     {
+        // Changed on request (2026-12-30): one account per browser. A staff sign-in ends an admin login in the same
+        // browser, and the new form token makes forms in tabs opened before this sign-in fail safely (HTTP 419).
+        if (Auth::guard('admin')->check()) {
+            Auth::guard('admin')->logout();
+        }
         Auth::guard('web')->login($user);
         $request->session()->regenerate();
+        $request->session()->regenerateToken();
         $request->session()->forget(AdminContext::VIA_STAFF);
         app(NotificationService::class)->clearShown($user->id);
 

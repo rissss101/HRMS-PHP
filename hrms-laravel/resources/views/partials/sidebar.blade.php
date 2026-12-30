@@ -1,7 +1,9 @@
 {{-- Replaces: hrms-java/HRMS/web/components/sidebar.jsp --}}
 @php
     $user = auth('web')->user();
-    $admin = app(\App\Services\AdminContext::class)->current();
+    // Changed on request (2026-12-30): the menu follows the signed-in staff account only. Admin rights count only when
+    // this account is itself a Superadmin (staff login), never because an admin is signed in somewhere else.
+    $admin = session(\App\Services\AdminContext::VIA_STAFF) ? app(\App\Services\AdminContext::class)->current() : null;
     $role = $user?->roleName();
     $dept = $user?->sessionDepartment();
     $uri = '/'.request()->path();

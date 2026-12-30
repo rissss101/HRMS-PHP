@@ -91,7 +91,8 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $this->assertGuest('admin');
     }
 
-    public function test_admin_login_and_logout_keeps_separate_staff_login(): void
+    /** Changed on request (2026-12-30): one account per browser. An admin sign-in ends the staff login; sign-out ends both. */
+    public function test_admin_login_replaces_the_staff_login_and_logout_ends_both(): void
     {
         $admin = $this->admin();
         $this->signIn($this->staff());
@@ -100,11 +101,12 @@ class LoginModuleTest extends LocalDatabaseTestCase
         $this->post('/admin/login', ['username' => $admin->username, 'password' => self::PASSWORD])
             ->assertRedirect(route('admin.authenticator'));
         $this->post(route('admin.authenticator.confirm'), ['code' => $this->appCode($key)])->assertRedirect(route('admin.dashboard'));
+        $this->assertGuest('web');
         $this->get('/admin/dashboard')->assertOk()->assertSee('HR Admin Portal')->assertSee('Upload Payslips');
 
         $this->post('/admin/logout')->assertRedirect(route('admin.login'));
         $this->assertGuest('admin');
-        $this->assertAuthenticated('web');
+        $this->assertGuest('web');
         $this->get('/admin/dashboard')->assertRedirect(route('admin.login'));
     }
 

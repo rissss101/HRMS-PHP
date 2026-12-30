@@ -37,6 +37,7 @@
     </style>
     {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
     <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
+    @include('partials.session-guard')
 </head>
 
 <body class="bg-surface-container-low text-on-surface font-body-lg antialiased min-h-screen flex items-center justify-center p-md">

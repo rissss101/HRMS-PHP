@@ -88,8 +88,14 @@ class AuthController extends Controller
             return redirect()->route('admin.authenticator')->with('error', $error);
         }
 
+        // Changed on request (2026-12-30): one account per browser. An admin sign-in ends a staff login in the same
+        // browser, and the new form token makes forms in tabs opened before this sign-in fail safely (HTTP 419).
+        if (Auth::guard('web')->check()) {
+            Auth::guard('web')->logout();
+        }
         Auth::guard('admin')->login($admin);
         $request->session()->regenerate();
+        $request->session()->regenerateToken();
         $request->session()->forget(AdminContext::VIA_STAFF);
 
         return redirect()->route('admin.dashboard');
@@ -97,19 +103,10 @@ class AuthController extends Controller
 
     public function logout(Request $request): RedirectResponse
     {
-        $viaStaff = (bool) $request->session()->get(AdminContext::VIA_STAFF);
-
+        // Changed on request (2026-12-30): one account per browser, so signing out ends the whole session.
         Auth::guard('admin')->logout();
-
-        if ($viaStaff) {
-            // One person, one sign-in: end both.
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-        } else {
-            // A separate staff login in the same browser stays, as in Java.
-            $request->session()->regenerate(true);
-        }
-
+        Auth::guard('web')->logout();
+        $request->session()->invalidate();
         $request->session()->regenerateToken();
 
         return redirect()->route('admin.login')->with('message', 'Logged out successfully.');

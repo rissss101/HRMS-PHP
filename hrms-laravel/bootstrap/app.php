@@ -2,10 +2,13 @@
 
 use App\Http\Middleware\EnsureAdmin;
 use App\Http\Middleware\EnsureOnboarded;
+use App\Http\Middleware\PreventStaleTabRequests;
+use App\Services\SessionIdentity;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Foundation\Http\Middleware\ConvertEmptyStringsToNull;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -19,7 +22,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias(['admin' => EnsureAdmin::class]);
         // New rule (2026-12-29): staff who have not finished onboarding see only the onboarding page.
-        $middleware->web(append: [EnsureOnboarded::class]);
+        // New rule (2026-12-30): a form or request from a tab drawn for another account (old form token) is refused.
+        $middleware->web(append: [EnsureOnboarded::class], replace: [PreventRequestForgery::class => PreventStaleTabRequests::class]);
         $middleware->redirectGuestsTo(function (Request $request) {
             if ($request->is('admin/*')) {
                 return route('admin.login');
@@ -58,12 +62,25 @@ return Application::configure(basePath: dirname(__DIR__))
             return redirect()->to($base.(str_contains($base, '?') ? '&' : '?').'error='.rawurlencode($message));
         });
         // An expired form (CSRF token) returns to the login page instead of an error page.
+        // Changed on request (2026-12-30): every sign-in issues a new token, so a form or request from a tab opened for
+        // another account also lands here. Nothing is saved; a signed-in user goes to their own home page with a message.
         $exceptions->render(function (HttpException $e, Request $request) {
-            if ($e->getStatusCode() !== 419 || $request->expectsJson()) {
+            if ($e->getStatusCode() !== 419) {
                 return null;
+            }
+            $identity = app(SessionIdentity::class);
+            $account = $identity->account();
+            $message = $identity->staleMessage($account);
+            // fetch() sends neither Accept: application/json nor X-Requested-With, but the browser marks it as not a page load.
+            $fetch = in_array($request->header('Sec-Fetch-Mode'), ['cors', 'same-origin', 'no-cors'], true);
+            if ($request->expectsJson() || $request->ajax() || $fetch) {
+                return response()->json(['success' => false, 'message' => $message, 'error' => $message, 'stale' => true], 419);
+            }
+            if ($account['home'] !== null) {
+                return redirect()->route($account['home'], ['error' => $message]);
             }
 
             return redirect()->route($request->is('admin/*') ? 'admin.login' : 'login')
-                ->with('error', 'Your session has expired. Please try again.');
+                ->with('error', $message);
         });
     })->create();

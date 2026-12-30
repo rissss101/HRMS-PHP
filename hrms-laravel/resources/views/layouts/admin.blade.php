@@ -73,6 +73,7 @@
     {{-- Phone layout only (everything in it is inside a max-width: 767px media query) --}}
     <link rel="stylesheet" href="{{ asset('assets/css/mobile.css') }}" />
     <script src="{{ asset('assets/js/mobile-tables.js') }}" defer></script>
+    @include('partials.session-guard')
     @stack('head')
 </head>
 <body class="bg-gray-50 text-gray-900 flex h-screen overflow-hidden antialiased">

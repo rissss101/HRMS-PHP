@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Leave balance maintenance</title>
     <style>body{font-family:Inter,Segoe UI,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;color:#1f2937}form{border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:16px 0}input,button{font:inherit;padding:6px 10px}pre{background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:12px;white-space:pre-wrap}small{color:#6b7280}</style>
+    @include('partials.session-guard')
 </head>
 <body>
     <h2>Leave balance maintenance</h2>
